@@ -49,7 +49,7 @@ if (fs.existsSync(clientDistPath)) {
 
 app.use((err, _req, res, _next) => {
   console.error(err);
-  res.status(500).json({ error: 'Unexpected server error' });
+  res.status(500).json({ error: 'Unexpected server error', details: err?.message || String(err) });
 });
 
 export default app;
