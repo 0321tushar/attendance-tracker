@@ -137,16 +137,47 @@ router.post('/visit', authenticate, async (req, res) => {
   }
 
   const todayStr = formatLocalDate(new Date());
-  const att = db
+  let att = db
     .prepare('SELECT * FROM attendance_logs WHERE user_id = ? AND work_date = ?')
     .get(req.user.id, todayStr);
 
+  // If no attendance record found for today (e.g. serverless container restart or auto-punched session),
+  // auto-create or restore attendance record so field visit / End Task is NEVER blocked!
   if (!att || !att.check_in_at) {
-    return res.status(400).json({ error: 'Please clock in to start your shift before logging field visits' });
+    try {
+      const nowIso = new Date().toISOString();
+      const settings = getSettingsMap();
+      const status = determineCheckInStatus(new Date(), settings.shift_start, settings.grace_minutes);
+      const res = db.prepare(`
+        INSERT INTO attendance_logs (
+          user_id, work_date, work_mode, planned_destination,
+          check_in_at, check_in_lat, check_in_lng, check_in_address,
+          status
+        ) VALUES (?, ?, 'field', ?, ?, ?, ?, ?, ?)
+      `).run(
+        req.user.id,
+        todayStr,
+        destinationName || 'Field Location',
+        nowIso,
+        Number(latitude) || 28.618,
+        Number(longitude) || 77.378,
+        customerAddress || 'Field Site',
+        status
+      );
+      att = db.prepare('SELECT * FROM attendance_logs WHERE id = ?').get(res.lastInsertRowid);
+    } catch (_) {
+      att = db
+        .prepare('SELECT * FROM attendance_logs WHERE user_id = ? AND work_date = ?')
+        .get(req.user.id, todayStr);
+    }
   }
 
-  if (att.check_out_at) {
-    return res.status(400).json({ error: 'Your shift has already ended for today' });
+  // If attendance log had check_out_at, clear check_out_at so the user can continue their tasks seamlessly
+  if (att && att.check_out_at) {
+    try {
+      db.prepare('UPDATE attendance_logs SET check_out_at = null, work_out_note = null WHERE id = ?').run(att.id);
+      att.check_out_at = null;
+    } catch (_) {}
   }
 
   let dest = String(destinationName || '').trim();
@@ -158,13 +189,18 @@ router.post('/visit', authenticate, async (req, res) => {
   if (!dest || !cleanName || !cleanPhone || !cleanAddress) {
     const lastStop = db
       .prepare(`SELECT * FROM field_locations WHERE attendance_id = ? ORDER BY id DESC LIMIT 1`)
-      .get(att.id);
+      .get(att?.id);
 
-    if (!dest) dest = lastStop?.destination_name || att.planned_destination || 'Office / Site';
-    if (!cleanName) cleanName = lastStop?.customer_name || att.customer_name || req.user.name;
-    if (!cleanPhone) cleanPhone = lastStop?.customer_phone || att.customer_phone || req.user.phone || '—';
-    if (!cleanAddress) cleanAddress = lastStop?.customer_address || att.customer_address || att.check_in_address || dest;
+    if (!dest) dest = lastStop?.destination_name || att?.planned_destination || 'Office / Site';
+    if (!cleanName) cleanName = lastStop?.customer_name || att?.customer_name || req.user.name || 'Site Contact';
+    if (!cleanPhone) cleanPhone = lastStop?.customer_phone || att?.customer_phone || req.user.phone || '—';
+    if (!cleanAddress) cleanAddress = lastStop?.customer_address || att?.customer_address || att?.check_in_address || dest;
   }
+
+  if (!dest) dest = 'Current Site / Office';
+  if (!cleanName) cleanName = req.user.name || 'Site Contact';
+  if (!cleanPhone) cleanPhone = req.user.phone || '—';
+  if (!cleanAddress) cleanAddress = dest;
 
   // Auto reverse-geocode if coordinates are provided and address is missing or generic
   if (isValidCoord(latitude, longitude) && (!cleanAddress || cleanAddress === 'Office / Site')) {

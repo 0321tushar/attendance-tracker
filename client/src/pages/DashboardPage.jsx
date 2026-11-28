@@ -144,6 +144,13 @@ export default function DashboardPage() {
     return () => clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    if (feedback) {
+      const timer = setTimeout(() => setFeedback(null), 8000);
+      return () => clearTimeout(timer);
+    }
+  }, [feedback]);
+
   const captureBrowserGps = (onCaptured) => {
     if (!navigator.geolocation) {
       setFeedback({ type: 'error', text: 'Geolocation is not supported in this browser.' });
@@ -556,12 +563,20 @@ export default function DashboardPage() {
 
       {feedback && (
         <div
-          className={`rounded-lg border px-4 py-2.5 text-xs font-medium ${feedback.type === 'error'
+          className={`flex items-center justify-between rounded-lg border px-4 py-2.5 text-xs font-medium transition ${
+            feedback.type === 'error'
               ? 'border-rose-200 bg-rose-50 text-rose-700'
               : 'border-emerald-200 bg-emerald-50 text-emerald-700'
-            }`}
+          }`}
         >
-          {feedback.text}
+          <span>{feedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="ml-3 rounded p-0.5 text-slate-400 hover:bg-slate-200/50 hover:text-slate-700 font-bold"
+          >
+            ✕
+          </button>
         </div>
       )}
 
