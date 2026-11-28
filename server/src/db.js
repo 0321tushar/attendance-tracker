@@ -1,0 +1,107 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Database from 'better-sqlite3';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const defaultDbPath = path.resolve(__dirname, '../data/trackdesk.db');
+const dbPath = process.env.DB_PATH
+  ? path.resolve(process.cwd(), process.env.DB_PATH)
+  : defaultDbPath;
+
+fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+
+export const db = new Database(dbPath);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+export function initSchema() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      employee_code TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL CHECK(role IN ('admin', 'manager', 'employee')),
+      work_type TEXT NOT NULL DEFAULT 'office' CHECK(work_type IN ('office', 'field', 'hybrid')),
+      department TEXT NOT NULL,
+      job_title TEXT NOT NULL,
+      phone TEXT,
+      status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'inactive')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS attendance_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      work_date TEXT NOT NULL,
+      work_mode TEXT NOT NULL DEFAULT 'office' CHECK(work_mode IN ('office', 'field')),
+      planned_destination TEXT,
+      check_in_at TEXT,
+      check_in_lat REAL,
+      check_in_lng REAL,
+      check_in_address TEXT,
+      within_office_geofence INTEGER,
+      distance_from_office_m INTEGER,
+      check_out_at TEXT,
+      check_out_lat REAL,
+      check_out_lng REAL,
+      check_out_address TEXT,
+      work_out_note TEXT,
+      status TEXT NOT NULL CHECK(status IN ('present', 'late', 'absent', 'half_day')),
+      work_minutes INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(user_id, work_date)
+    );
+
+    CREATE TABLE IF NOT EXISTS field_locations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      attendance_id INTEGER NOT NULL REFERENCES attendance_logs(id) ON DELETE CASCADE,
+      work_date TEXT NOT NULL,
+      visit_type TEXT NOT NULL DEFAULT 'checkpoint' CHECK(visit_type IN ('shift_start', 'heading_to', 'arrived', 'completed', 'checkpoint', 'shift_end')),
+      destination_name TEXT NOT NULL,
+      purpose TEXT,
+      latitude REAL NOT NULL,
+      longitude REAL NOT NULL,
+      accuracy_m INTEGER,
+      recorded_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance_logs(work_date);
+    CREATE INDEX IF NOT EXISTS idx_attendance_user_date ON attendance_logs(user_id, work_date);
+    CREATE INDEX IF NOT EXISTS idx_field_loc_user_date ON field_locations(user_id, work_date);
+    CREATE INDEX IF NOT EXISTS idx_field_loc_att ON field_locations(attendance_id);
+  `);
+}
+
+export function getSettingsMap() {
+  const rows = db.prepare('SELECT key, value FROM settings').all();
+  const map = {
+    org_name: process.env.ORG_NAME || 'Meridian Services',
+    shift_start: process.env.SHIFT_START_TIME || '09:30',
+    grace_minutes: process.env.GRACE_MINUTES || '15',
+    office_name: process.env.OFFICE_NAME || 'Meridian HQ — Connaught Place',
+    office_lat: process.env.OFFICE_LAT || '28.6315',
+    office_lng: process.env.OFFICE_LNG || '77.2167',
+    office_radius_m: process.env.OFFICE_RADIUS_M || '500',
+  };
+  for (const row of rows) {
+    map[row.key] = row.value;
+  }
+  return map;
+}
+
+export function setSetting(key, value) {
+  db.prepare(`
+    INSERT INTO settings (key, value) VALUES (?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `).run(key, String(value));
+}

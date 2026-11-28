@@ -1,0 +1,375 @@
+import express from 'express';
+import { db, getSettingsMap } from '../db.js';
+import { authenticate } from '../middleware/auth.js';
+import {
+  addDays,
+  calculateWorkMinutes,
+  determineCheckInStatus,
+  formatLocalDate,
+} from '../utils/date.js';
+import { haversineMeters, isValidCoord } from '../utils/geo.js';
+
+const router = express.Router();
+
+router.get('/today', authenticate, (req, res) => {
+  const todayStr = formatLocalDate(new Date());
+  const log = db
+    .prepare('SELECT * FROM attendance_logs WHERE user_id = ? AND work_date = ?')
+    .get(req.user.id, todayStr);
+
+  const stops = log
+    ? db
+        .prepare('SELECT * FROM field_locations WHERE attendance_id = ? ORDER BY recorded_at ASC, id ASC')
+        .all(log.id)
+    : [];
+
+  res.json({
+    workDate: todayStr,
+    log: log || null,
+    stops,
+    settings: getSettingsMap(),
+  });
+});
+
+router.post('/check-in', authenticate, (req, res) => {
+  const {
+    workMode = req.user.work_type === 'field' ? 'field' : 'office',
+    plannedDestination,
+    latitude,
+    longitude,
+    address,
+  } = req.body || {};
+
+  if (!['office', 'field'].includes(workMode)) {
+    return res.status(400).json({ error: 'Work mode must be office or field' });
+  }
+
+  if (workMode === 'field' && !String(plannedDestination || '').trim()) {
+    return res.status(400).json({ error: 'Please specify where you are going for field duty' });
+  }
+
+  const todayStr = formatLocalDate(new Date());
+  const existing = db
+    .prepare('SELECT * FROM attendance_logs WHERE user_id = ? AND work_date = ?')
+    .get(req.user.id, todayStr);
+
+  if (existing && existing.check_in_at) {
+    return res.status(409).json({ error: 'You have already started your shift today' });
+  }
+
+  const settings = getSettingsMap();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const status = determineCheckInStatus(now, settings.shift_start, settings.grace_minutes);
+
+  const hasCoords = isValidCoord(latitude, longitude);
+  const latNum = hasCoords ? Number(latitude) : null;
+  const lngNum = hasCoords ? Number(longitude) : null;
+
+  let withinGeofence = null;
+  let distanceMeters = null;
+
+  if (workMode === 'office' && hasCoords) {
+    const officeLat = Number(settings.office_lat);
+    const officeLng = Number(settings.office_lng);
+    const radius = Number(settings.office_radius_m || 500);
+    if (isValidCoord(officeLat, officeLng)) {
+      distanceMeters = haversineMeters(latNum, lngNum, officeLat, officeLng);
+      withinGeofence = distanceMeters <= radius ? 1 : 0;
+    }
+  }
+
+  const resolvedAddress =
+    String(address || '').trim() ||
+    (workMode === 'office'
+      ? settings.office_name || 'Main Office'
+      : String(plannedDestination).trim());
+
+  const resolvedDestination =
+    workMode === 'field'
+      ? String(plannedDestination).trim()
+      : settings.office_name || 'Main Office';
+
+  const insertShift = db.transaction(() => {
+    const result = db
+      .prepare(`
+        INSERT INTO attendance_logs (
+          user_id, work_date, work_mode, planned_destination,
+          check_in_at, check_in_lat, check_in_lng, check_in_address,
+          within_office_geofence, distance_from_office_m, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(
+        req.user.id,
+        todayStr,
+        workMode,
+        resolvedDestination,
+        nowIso,
+        latNum,
+        lngNum,
+        resolvedAddress,
+        withinGeofence,
+        distanceMeters,
+        status
+      );
+
+    if (workMode === 'field' && hasCoords) {
+      db.prepare(`
+        INSERT INTO field_locations (
+          user_id, attendance_id, work_date, visit_type,
+          destination_name, purpose, latitude, longitude, recorded_at
+        ) VALUES (?, ?, ?, 'shift_start', ?, ?, ?, ?, ?)
+      `).run(
+        req.user.id,
+        result.lastInsertRowid,
+        todayStr,
+        resolvedDestination,
+        'Started field shift',
+        latNum,
+        lngNum,
+        nowIso
+      );
+    }
+
+    return result.lastInsertRowid;
+  });
+
+  const attId = insertShift();
+  const created = db.prepare('SELECT * FROM attendance_logs WHERE id = ?').get(attId);
+  const stops = db
+    .prepare('SELECT * FROM field_locations WHERE attendance_id = ? ORDER BY recorded_at ASC')
+    .all(attId);
+
+  res.status(201).json({ log: created, stops });
+});
+
+router.post('/check-out', authenticate, (req, res) => {
+  const { latitude, longitude, address, workOutNote } = req.body || {};
+  const todayStr = formatLocalDate(new Date());
+
+  const existing = db
+    .prepare('SELECT * FROM attendance_logs WHERE user_id = ? AND work_date = ?')
+    .get(req.user.id, todayStr);
+
+  if (!existing || !existing.check_in_at) {
+    return res.status(400).json({ error: 'You have not started your shift today' });
+  }
+
+  if (existing.check_out_at) {
+    return res.status(409).json({ error: 'You have already clocked out for today' });
+  }
+
+  const nowIso = new Date().toISOString();
+  const workMinutes = calculateWorkMinutes(existing.check_in_at, nowIso);
+  const hasCoords = isValidCoord(latitude, longitude);
+  const latNum = hasCoords ? Number(latitude) : null;
+  const lngNum = hasCoords ? Number(longitude) : null;
+  const resolvedAddress =
+    String(address || '').trim() || existing.planned_destination || existing.check_in_address;
+
+  const endShift = db.transaction(() => {
+    db.prepare(`
+      UPDATE attendance_logs
+      SET check_out_at = ?, check_out_lat = ?, check_out_lng = ?,
+          check_out_address = ?, work_out_note = ?, work_minutes = ?,
+          updated_at = datetime('now')
+      WHERE id = ?
+    `).run(
+      nowIso,
+      latNum,
+      lngNum,
+      resolvedAddress,
+      workOutNote ? String(workOutNote).trim() : null,
+      workMinutes,
+      existing.id
+    );
+
+    if (existing.work_mode === 'field' && hasCoords) {
+      db.prepare(`
+        INSERT INTO field_locations (
+          user_id, attendance_id, work_date, visit_type,
+          destination_name, purpose, latitude, longitude, recorded_at
+        ) VALUES (?, ?, ?, 'shift_end', ?, ?, ?, ?, ?)
+      `).run(
+        req.user.id,
+        existing.id,
+        todayStr,
+        resolvedAddress || 'Field Shift End',
+        workOutNote ? String(workOutNote).trim() : 'Work completed and clocked out',
+        latNum,
+        lngNum,
+        nowIso
+      );
+    }
+  });
+
+  endShift();
+  const updated = db.prepare('SELECT * FROM attendance_logs WHERE id = ?').get(existing.id);
+  const stops = db
+    .prepare('SELECT * FROM field_locations WHERE attendance_id = ? ORDER BY recorded_at ASC')
+    .all(existing.id);
+
+  res.json({ log: updated, stops });
+});
+
+function buildLogFilters(req) {
+  const todayStr = formatLocalDate(new Date());
+  const {
+    startDate = addDays(todayStr, -29),
+    endDate = todayStr,
+    workMode = 'all',
+    status = 'all',
+    department = 'all',
+    search = '',
+  } = req.query;
+
+  const where = ['a.work_date >= ?', 'a.work_date <= ?'];
+  const params = [startDate, endDate];
+
+  if (req.user.role === 'employee') {
+    where.push('a.user_id = ?');
+    params.push(req.user.id);
+  } else if (req.user.role === 'manager') {
+    where.push('u.department = ?');
+    params.push(req.user.department);
+  } else if (department && department !== 'all') {
+    where.push('u.department = ?');
+    params.push(department);
+  }
+
+  if (workMode && workMode !== 'all') {
+    where.push('a.work_mode = ?');
+    params.push(workMode);
+  }
+
+  if (status && status !== 'all') {
+    where.push('a.status = ?');
+    params.push(status);
+  }
+
+  if (search && String(search).trim()) {
+    const term = `%${String(search).trim().toLowerCase()}%`;
+    where.push('(lower(u.name) LIKE ? OR lower(u.employee_code) LIKE ? OR lower(COALESCE(a.planned_destination, "")) LIKE ?)');
+    params.push(term, term, term);
+  }
+
+  return { startDate, endDate, where, params };
+}
+
+router.get('/', authenticate, (req, res) => {
+  const { where, params } = buildLogFilters(req);
+
+  const logs = db
+    .prepare(`
+      SELECT
+        a.*,
+        u.name AS user_name,
+        u.employee_code,
+        u.department,
+        u.job_title,
+        u.work_type,
+        (SELECT COUNT(*) FROM field_locations fl WHERE fl.attendance_id = a.id) AS stops_count
+      FROM attendance_logs a
+      JOIN users u ON u.id = a.user_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY a.work_date DESC, COALESCE(a.check_in_at, a.created_at) DESC
+      LIMIT 500
+    `)
+    .all(...params);
+
+  res.json({ logs });
+});
+
+function escapeCsv(val) {
+  const s = val === null || val === undefined ? '' : String(val);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+router.get('/export.csv', authenticate, (req, res) => {
+  const { startDate, endDate, where, params } = buildLogFilters(req);
+
+  const rows = db
+    .prepare(`
+      SELECT
+        a.work_date, u.employee_code, u.name, u.department, a.work_mode,
+        a.status, a.planned_destination, a.check_in_at, a.check_in_address,
+        a.within_office_geofence, a.check_out_at, a.check_out_address,
+        a.work_minutes, a.work_out_note,
+        (SELECT COUNT(*) FROM field_locations fl WHERE fl.attendance_id = a.id) AS stops_count
+      FROM attendance_logs a
+      JOIN users u ON u.id = a.user_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY a.work_date DESC, u.employee_code ASC
+    `)
+    .all(...params);
+
+  const fmtTime = (iso) =>
+    iso
+      ? new Date(iso).toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+        })
+      : '';
+
+  const header = [
+    'Date',
+    'Code',
+    'Employee Name',
+    'Department',
+    'Work Mode',
+    'Status',
+    'Destination / Assignment',
+    'Clock In Time',
+    'Clock In Location',
+    'Office Geofence',
+    'Clock Out Time',
+    'Clock Out Location',
+    'Field Stops',
+    'Hours Worked',
+    'End of Shift Note',
+  ];
+
+  const lines = [header.map(escapeCsv).join(',')];
+  for (const r of rows) {
+    const geofence =
+      r.work_mode === 'field'
+        ? 'Field'
+        : r.within_office_geofence === 1
+        ? 'Inside HQ'
+        : r.within_office_geofence === 0
+        ? 'Outside HQ'
+        : 'N/A';
+
+    lines.push(
+      [
+        r.work_date,
+        r.employee_code,
+        r.name,
+        r.department,
+        r.work_mode,
+        r.status,
+        r.planned_destination || '',
+        fmtTime(r.check_in_at),
+        r.check_in_address || '',
+        geofence,
+        fmtTime(r.check_out_at),
+        r.check_out_address || '',
+        r.stops_count || 0,
+        r.work_minutes ? (r.work_minutes / 60).toFixed(2) : '0.00',
+        r.work_out_note || '',
+      ]
+        .map(escapeCsv)
+        .join(',')
+    );
+  }
+
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="trackdesk-attendance-${startDate}-to-${endDate}.csv"`
+  );
+  res.send(`\uFEFF${lines.join('\r\n')}`);
+});
+
+export default router;

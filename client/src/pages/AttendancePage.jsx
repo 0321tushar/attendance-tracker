@@ -1,0 +1,289 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Download, Printer, Search } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { apiFetch, downloadAuthorizedCsv } from '../lib/api';
+import {
+  addDaysInput,
+  formatDateInput,
+  formatDuration,
+  formatReadableDate,
+  formatTime,
+} from '../lib/format';
+import StatusBadge from '../components/StatusBadge';
+
+export default function AttendancePage() {
+  const { user, settings } = useAuth();
+  const isPrivileged = user?.role === 'admin' || user?.role === 'manager';
+
+  const todayStr = formatDateInput();
+  const [startDate, setStartDate] = useState(() => addDaysInput(todayStr, -14));
+  const [endDate, setEndDate] = useState(todayStr);
+  const [workMode, setWorkMode] = useState('all');
+  const [status, setStatus] = useState('all');
+  const [department, setDepartment] = useState('all');
+  const [search, setSearch] = useState('');
+
+  const [logs, setLogs] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState('');
+
+  const buildQs = useCallback(() => {
+    const params = new URLSearchParams({
+      startDate,
+      endDate,
+      workMode,
+      status,
+      department,
+    });
+    if (search.trim()) params.set('search', search.trim());
+    return params.toString();
+  }, [startDate, endDate, workMode, status, department, search]);
+
+  const loadLogs = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await apiFetch(`/attendance?${buildQs()}`);
+      setLogs(res.logs || []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [buildQs]);
+
+  useEffect(() => {
+    loadLogs();
+  }, [loadLogs]);
+
+  useEffect(() => {
+    if (user?.role !== 'admin') return;
+    apiFetch('/users')
+      .then((res) => setDepartments(res.departments || []))
+      .catch(() => {});
+  }, [user?.role]);
+
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      await downloadAuthorizedCsv(
+        `/attendance/export.csv?${buildQs()}`,
+        `trackdesk-attendance-${startDate}-to-${endDate}.csv`
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="hidden print-only border-b border-slate-300 pb-4">
+        <h1 className="text-lg font-semibold text-slate-900">
+          {settings?.org_name || 'TrackDesk'} — Attendance &amp; Field Report
+        </h1>
+        <p className="text-xs text-slate-600">
+          Period: {formatReadableDate(startDate)} to {formatReadableDate(endDate)}
+        </p>
+      </div>
+
+      <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
+            Attendance &amp; Reports
+          </h1>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Review office check-ins, field destinations, shift hours, and export reports.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>{exporting ? 'Exporting...' : 'Export CSV'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            <span>Print / PDF</span>
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="no-print rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {/* Filter Bar */}
+      <div className="no-print flex flex-wrap items-end gap-3 rounded-lg border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div>
+          <label className="block text-[11px] font-medium text-slate-500">From</label>
+          <input
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            className="mt-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs tabular-nums text-slate-900 focus:border-slate-900 focus:outline-none"
+          />
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium text-slate-500">To</label>
+          <input
+            type="date"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            className="mt-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs tabular-nums text-slate-900 focus:border-slate-900 focus:outline-none"
+          />
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium text-slate-500">Work Mode</label>
+          <select
+            value={workMode}
+            onChange={(e) => setWorkMode(e.target.value)}
+            className="mt-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+          >
+            <option value="all">All modes</option>
+            <option value="field">Field</option>
+            <option value="office">Office</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-[11px] font-medium text-slate-500">Status</label>
+          <select
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="mt-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+          >
+            <option value="all">All statuses</option>
+            <option value="present">On Time</option>
+            <option value="late">Late</option>
+          </select>
+        </div>
+
+        {user?.role === 'admin' && (
+          <div>
+            <label className="block text-[11px] font-medium text-slate-500">Department</label>
+            <select
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+              className="mt-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+            >
+              <option value="all">All departments</option>
+              {departments.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {isPrivileged && (
+          <div className="flex-1 min-w-[180px]">
+            <label className="block text-[11px] font-medium text-slate-500">Search</label>
+            <div className="relative mt-1">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Staff name or destination..."
+                className="w-full rounded-lg border border-slate-200 py-1.5 pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Table */}
+      <div className="overflow-hidden rounded-lg border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] print-container">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500">
+                <th className="px-4 py-3 font-medium">Date</th>
+                <th className="px-4 py-3 font-medium">Employee</th>
+                <th className="px-4 py-3 font-medium">Mode</th>
+                <th className="px-4 py-3 font-medium">Location / Destination</th>
+                <th className="px-4 py-3 font-medium">Clock In</th>
+                <th className="px-4 py-3 font-medium">Clock Out</th>
+                <th className="px-4 py-3 font-medium">Hours</th>
+                <th className="px-4 py-3 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                    Loading logs...
+                  </td>
+                </tr>
+              ) : logs.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                    No attendance logs found for these filters.
+                  </td>
+                </tr>
+              ) : (
+                logs.map((row) => (
+                  <tr key={row.id} className="hover:bg-slate-50/70">
+                    <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums text-slate-900">
+                      {formatReadableDate(row.work_date)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-slate-900">{row.user_name}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {row.employee_code} · {row.department}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge value={row.work_mode} />
+                    </td>
+                    <td className="max-w-xs px-4 py-3 text-slate-700">
+                      <p className="truncate font-medium">
+                        {row.planned_destination || row.check_in_address || '—'}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {row.work_mode === 'field'
+                          ? `${row.stops_count || 0} field stops logged`
+                          : row.within_office_geofence === 1
+                          ? `Verified inside HQ (${row.distance_from_office_m}m)`
+                          : row.within_office_geofence === 0
+                          ? `Outside HQ (${row.distance_from_office_m}m)`
+                          : 'Office check-in'}
+                      </p>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-700">
+                      {formatTime(row.check_in_at)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-700">
+                      {formatTime(row.check_out_at)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-700">
+                      {formatDuration(row.work_minutes)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge value={row.status} />
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
