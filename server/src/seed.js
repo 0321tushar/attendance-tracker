@@ -132,16 +132,16 @@ export function seedDatabase({ force = false } = {}) {
       )
     `);
 
+    const seenUserIds = new Set();
     const userIds = [];
     for (const s of staff) {
       let existingUser = db.prepare('SELECT id FROM users WHERE lower(email) = lower(?) OR employee_code = ?').get(s.email, s.employee_code);
       if (!existingUser) {
         insertUser.run({ ...s, password_hash: passwordHash });
         existingUser = db.prepare('SELECT id FROM users WHERE lower(email) = lower(?) OR employee_code = ?').get(s.email, s.employee_code);
-        if (existingUser) {
-          userIds.push({ id: existingUser.id, ...s });
-        }
-      } else {
+      }
+      if (existingUser && !seenUserIds.has(existingUser.id)) {
+        seenUserIds.add(existingUser.id);
         userIds.push({ id: existingUser.id, ...s });
       }
     }
@@ -153,7 +153,7 @@ export function seedDatabase({ force = false } = {}) {
     };
 
     const insertAtt = db.prepare(`
-      INSERT INTO attendance_logs (
+      INSERT OR IGNORE INTO attendance_logs (
         user_id, work_date, work_mode, planned_destination,
         customer_name, customer_phone, customer_address,
         check_in_at, check_in_lat, check_in_lng, check_in_address,
@@ -239,7 +239,7 @@ export function seedDatabase({ force = false } = {}) {
           mins
         );
 
-        if (isField && !isAbsent) {
+        if (isField && !isAbsent && res.changes > 0) {
           insertLoc.run(
             u.id,
             res.lastInsertRowid,
