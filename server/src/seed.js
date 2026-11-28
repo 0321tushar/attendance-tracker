@@ -123,7 +123,7 @@ export function seedDatabase({ force = false } = {}) {
     ];
 
     const insertUser = db.prepare(`
-      INSERT INTO users (
+      INSERT OR IGNORE INTO users (
         employee_code, name, email, password_hash, role,
         work_type, department, job_title, phone
       ) VALUES (
@@ -134,10 +134,13 @@ export function seedDatabase({ force = false } = {}) {
 
     const userIds = [];
     for (const s of staff) {
-      let existingUser = db.prepare('SELECT id FROM users WHERE lower(email) = lower(?)').get(s.email);
+      let existingUser = db.prepare('SELECT id FROM users WHERE lower(email) = lower(?) OR employee_code = ?').get(s.email, s.employee_code);
       if (!existingUser) {
-        const res = insertUser.run({ ...s, password_hash: passwordHash });
-        userIds.push({ id: res.lastInsertRowid, ...s });
+        insertUser.run({ ...s, password_hash: passwordHash });
+        existingUser = db.prepare('SELECT id FROM users WHERE lower(email) = lower(?) OR employee_code = ?').get(s.email, s.employee_code);
+        if (existingUser) {
+          userIds.push({ id: existingUser.id, ...s });
+        }
       } else {
         userIds.push({ id: existingUser.id, ...s });
       }
