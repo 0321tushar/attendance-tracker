@@ -129,12 +129,35 @@ export default function AttendanceMapModal({ record, onClose }) {
 
     if (latLngs.length > 0) {
       const bounds = L.latLngBounds(latLngs);
-      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+      if (bounds.isValid()) {
+        if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
+          map.setView(latLngs[0], 14);
+        } else {
+          map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
+        }
+      }
     }
 
     mapInstanceRef.current = map;
 
+    const resizeTimer = setTimeout(() => {
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.invalidateSize();
+        if (latLngs.length > 0) {
+          const b = L.latLngBounds(latLngs);
+          if (b.isValid()) {
+            if (b.getNorthEast().equals(b.getSouthWest())) {
+              mapInstanceRef.current.setView(latLngs[0], 14);
+            } else {
+              mapInstanceRef.current.fitBounds(b, { padding: [50, 50], maxZoom: 15 });
+            }
+          }
+        }
+      }
+    }, 200);
+
     return () => {
+      clearTimeout(resizeTimer);
       map.remove();
       mapInstanceRef.current = null;
     };
@@ -175,7 +198,7 @@ export default function AttendanceMapModal({ record, onClose }) {
               {totalKm} <span className="text-xs font-normal text-slate-500">km</span>
             </p>
             <p className="text-[10px] text-slate-400">
-              GPS Haversine route
+              {Number(totalKm) > 0 ? 'GPS Haversine route' : 'Single location (No travel)'}
             </p>
           </div>
 
