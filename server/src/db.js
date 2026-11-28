@@ -11,8 +11,11 @@ if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 5)) {
   );
 }
 
+const isVercel = Boolean(process.env.VERCEL);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const defaultDbPath = path.resolve(__dirname, '../data/trackdesk.db');
+const defaultDbPath = isVercel
+  ? path.resolve('/tmp', 'trackdesk.db')
+  : path.resolve(__dirname, '../data/trackdesk.db');
 const dbPath = process.env.DB_PATH
   ? path.resolve(process.cwd(), process.env.DB_PATH)
   : defaultDbPath;

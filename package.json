@@ -4,7 +4,7 @@
   "private": true,
   "description": "Role-based office and field staff attendance tracker with live location trails",
   "engines": {
-    "node": ">=22.5.0"
+    "node": "22.x"
   },
   "scripts": {
     "postinstall": "npm --prefix server install && npm --prefix client install",
@@ -13,6 +13,13 @@
     "start": "npm --prefix server run start",
     "seed": "npm --prefix server run seed",
     "install:all": "npm install && npm --prefix server install && npm --prefix client install"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"
