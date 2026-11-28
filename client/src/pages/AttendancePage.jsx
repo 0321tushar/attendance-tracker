@@ -13,7 +13,7 @@ import StatusBadge from '../components/StatusBadge';
 
 export default function AttendancePage() {
   const { user, settings } = useAuth();
-  const isPrivileged = user?.role === 'admin' || user?.role === 'manager';
+  const isPrivileged = user?.role === 'admin';
 
   const todayStr = formatDateInput();
   const [startDate, setStartDate] = useState(() => addDaysInput(todayStr, -14));
@@ -155,8 +155,8 @@ export default function AttendancePage() {
             className="mt-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
           >
             <option value="all">All modes</option>
-            <option value="field">Field</option>
-            <option value="office">Office</option>
+            <option value="office">Work from Office</option>
+            <option value="field">Field Work</option>
           </select>
         </div>
         <div>
@@ -216,7 +216,8 @@ export default function AttendancePage() {
                 <th className="px-4 py-3 font-medium">Date</th>
                 <th className="px-4 py-3 font-medium">Employee</th>
                 <th className="px-4 py-3 font-medium">Mode</th>
-                <th className="px-4 py-3 font-medium">Location / Destination</th>
+                <th className="px-4 py-3 font-medium">Customer Location &amp; Address</th>
+                <th className="px-4 py-3 font-medium">Contact Person</th>
                 <th className="px-4 py-3 font-medium">Clock In</th>
                 <th className="px-4 py-3 font-medium">Clock Out</th>
                 <th className="px-4 py-3 font-medium">Hours</th>
@@ -226,13 +227,13 @@ export default function AttendancePage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
                     Loading logs...
                   </td>
                 </tr>
               ) : logs.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
                     No attendance logs found for these filters.
                   </td>
                 </tr>
@@ -255,6 +256,11 @@ export default function AttendancePage() {
                       <p className="truncate font-medium">
                         {row.planned_destination || row.check_in_address || '—'}
                       </p>
+                      {row.customer_address && (
+                        <p className="truncate text-[11px] text-slate-500">
+                          {row.customer_address}
+                        </p>
+                      )}
                       <p className="text-[11px] text-slate-400">
                         {row.work_mode === 'field'
                           ? `${row.stops_count || 0} field stops logged`
@@ -264,6 +270,20 @@ export default function AttendancePage() {
                           ? `Outside HQ (${row.distance_from_office_m}m)`
                           : 'Office check-in'}
                       </p>
+                    </td>
+                    <td className="px-4 py-3 text-slate-700">
+                      {row.customer_name ? (
+                        <div>
+                          <p className="font-medium text-slate-900">{row.customer_name}</p>
+                          {row.customer_phone && (
+                            <p className="tabular-nums text-[11px] text-slate-500">
+                              {row.customer_phone}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-700">
                       {formatTime(row.check_in_at)}

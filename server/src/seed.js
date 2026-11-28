@@ -3,6 +3,14 @@ import { db, initSchema, setSetting } from './db.js';
 import { addDays, formatLocalDate, isWeekend } from './utils/date.js';
 
 export function seedDatabase({ force = false } = {}) {
+  if (force) {
+    db.exec(`
+      DROP TABLE IF EXISTS field_locations;
+      DROP TABLE IF EXISTS attendance_logs;
+      DROP TABLE IF EXISTS users;
+      DROP TABLE IF EXISTS settings;
+    `);
+  }
   initSchema();
 
   const existing = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
@@ -11,15 +19,6 @@ export function seedDatabase({ force = false } = {}) {
   }
 
   const runSeed = db.transaction(() => {
-    if (force) {
-      db.exec(`
-        DELETE FROM field_locations;
-        DELETE FROM attendance_logs;
-        DELETE FROM users;
-        DELETE FROM settings;
-      `);
-    }
-
     setSetting('org_name', process.env.ORG_NAME || 'Meridian Services');
     setSetting('shift_start', process.env.SHIFT_START_TIME || '09:30');
     setSetting('grace_minutes', process.env.GRACE_MINUTES || '15');
@@ -44,8 +43,8 @@ export function seedDatabase({ force = false } = {}) {
       {
         employee_code: 'EMP-002',
         name: 'Priya Nair',
-        email: 'manager@meridian.demo',
-        role: 'manager',
+        email: 'priya@meridian.demo',
+        role: 'employee',
         work_type: 'hybrid',
         department: 'Field Services',
         job_title: 'Field Operations Lead',
@@ -54,7 +53,7 @@ export function seedDatabase({ force = false } = {}) {
       {
         employee_code: 'EMP-003',
         name: 'Rohan Kapoor',
-        email: 'field@meridian.demo',
+        email: 'employee@meridian.demo',
         role: 'employee',
         work_type: 'field',
         department: 'Field Services',
@@ -95,10 +94,10 @@ export function seedDatabase({ force = false } = {}) {
         employee_code: 'EMP-007',
         name: 'Kabir Sharma',
         email: 'kabir@meridian.demo',
-        role: 'manager',
+        role: 'employee',
         work_type: 'office',
         department: 'Field Sales',
-        job_title: 'Regional Sales Manager',
+        job_title: 'Territory Coordinator',
         phone: '+91 98110 21407',
       },
       {
@@ -138,21 +137,43 @@ export function seedDatabase({ force = false } = {}) {
     const insertAtt = db.prepare(`
       INSERT INTO attendance_logs (
         user_id, work_date, work_mode, planned_destination,
+        customer_name, customer_phone, customer_address,
         check_in_at, check_in_lat, check_in_lng, check_in_address,
         within_office_geofence, distance_from_office_m,
         check_out_at, check_out_lat, check_out_lng, check_out_address,
         work_out_note, status, work_minutes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const insertLoc = db.prepare(`
       INSERT INTO field_locations (
         user_id, attendance_id, work_date, visit_type,
-        destination_name, purpose, latitude, longitude, accuracy_m, recorded_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        destination_name, customer_name, customer_phone, customer_address,
+        purpose, latitude, longitude, accuracy_m, recorded_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
-    // Seed 10 recent weekdays of completed logs
+    const sampleCustomers = [
+      {
+        location: 'DLF CyberHub, Gurugram',
+        name: 'Rajesh Malhotra',
+        phone: '+91 98102 44120',
+        address: 'Tower B, 4th Floor, DLF CyberHub, Phase 2, Gurugram',
+      },
+      {
+        location: 'Noida Sector 62 Tech Park',
+        name: 'Sneha Bhatia',
+        phone: '+91 98711 55230',
+        address: 'Plot C-24, Stellar IT Park, Sector 62, Noida',
+      },
+      {
+        location: 'Okhla Industrial Estate',
+        name: 'Manish Arora',
+        phone: '+91 98188 73910',
+        address: 'Block B-19, Okhla Phase II, New Delhi',
+      },
+    ];
+
     for (let offset = 14; offset >= 1; offset--) {
       const dateStr = addDays(todayStr, -offset);
       if (isWeekend(dateStr)) continue;
@@ -161,7 +182,7 @@ export function seedDatabase({ force = false } = {}) {
         const isField = u.work_type === 'field';
         const mode = isField ? 'field' : 'office';
         const isLate = (offset + idx) % 9 === 0;
-        const inH = isLate ? 9 : 9;
+        const inH = 9;
         const inM = isLate ? 52 : 12 + ((idx * 4 + offset) % 24);
         const outH = 18;
         const outM = 10 + ((idx * 3 + offset) % 25);
@@ -169,15 +190,19 @@ export function seedDatabase({ force = false } = {}) {
         const outIso = makeIso(dateStr, outH, outM);
         const mins = Math.round((new Date(outIso) - new Date(inIso)) / 60000);
 
+        const cust = sampleCustomers[(idx + offset) % sampleCustomers.length];
         const lat = isField ? 28.5355 + idx * 0.02 : 28.6316;
         const lng = isField ? 77.265 + idx * 0.025 : 77.2169;
-        const addr = isField ? 'Client Territory Route' : 'Meridian HQ — Connaught Place';
+        const addr = isField ? cust.address : 'Meridian HQ — Connaught Place';
 
         const res = insertAtt.run(
           u.id,
           dateStr,
           mode,
-          isField ? 'Scheduled client visits' : 'Head office operations',
+          isField ? cust.location : 'Head office operations',
+          isField ? cust.name : null,
+          isField ? cust.phone : null,
+          isField ? cust.address : null,
           inIso,
           lat,
           lng,
@@ -199,7 +224,10 @@ export function seedDatabase({ force = false } = {}) {
             res.lastInsertRowid,
             dateStr,
             'arrived',
-            `Client Site #${(offset % 4) + 1}`,
+            cust.location,
+            cust.name,
+            cust.phone,
+            cust.address,
             'Scheduled inspection & follow-up',
             lat,
             lng,
@@ -210,13 +238,15 @@ export function seedDatabase({ force = false } = {}) {
       });
     }
 
-    // Seed TODAY's live state:
-    // 0: Aarav (Admin) - In Office HQ
+    // Today: Aarav (Admin) - In Office HQ
     insertAtt.run(
       userIds[0].id,
       todayStr,
       'office',
       'Meridian HQ',
+      null,
+      null,
+      null,
       makeIso(todayStr, 9, 14),
       28.6318,
       77.2169,
@@ -232,12 +262,15 @@ export function seedDatabase({ force = false } = {}) {
       0
     );
 
-    // 1: Priya (Manager) - In Office HQ
+    // Today: Priya (Manager) - In Office HQ
     insertAtt.run(
       userIds[1].id,
       todayStr,
       'office',
       'Meridian HQ',
+      null,
+      null,
+      null,
       makeIso(todayStr, 9, 22),
       28.6313,
       77.2171,
@@ -253,15 +286,17 @@ export function seedDatabase({ force = false } = {}) {
       0
     );
 
-    // 2: Rohan (field@meridian.demo) - INTENTIONALLY LEFT UNCHECKED-IN TODAY
-    // so the user can test Field Clock-In -> Field Route Update -> Clock-Out & Logout live!
+    // Today: Rohan (field@meridian.demo) left unchecked-in to test Field Clock-In with Customer Name/Phone/Address/Location
 
-    // 3: Ananya (office@meridian.demo) - Checked in at Office HQ so user can test Office Clock-Out & Logout immediately
+    // Today: Ananya (office@meridian.demo) - Checked in at HQ
     insertAtt.run(
       userIds[3].id,
       todayStr,
       'office',
       'Dispatch Desk — HQ',
+      null,
+      null,
+      null,
       makeIso(todayStr, 9, 20),
       28.6316,
       77.2165,
@@ -277,12 +312,15 @@ export function seedDatabase({ force = false } = {}) {
       0
     );
 
-    // 4: Vikram (Field Technician) - Active Field Route with 3 stops today!
+    // Today: Vikram (Field Technician) - Active Field Route with customer details
     const vikramAtt = insertAtt.run(
       userIds[4].id,
       todayStr,
       'field',
-      'DLF CyberHub, Gurugram',
+      'DLF CyberHub — Tower B',
+      'Rajesh Malhotra',
+      '+91 98102 44120',
+      'Tower B, 4th Floor, DLF CyberHub, Phase 2, Gurugram',
       makeIso(todayStr, 9, 28),
       28.6139,
       77.209,
@@ -303,6 +341,9 @@ export function seedDatabase({ force = false } = {}) {
       todayStr,
       'shift_start',
       'Central Equipment Depot',
+      'Suresh Rawat (Depot Lead)',
+      '+91 98111 30421',
+      'Plot 12, Paharganj Central Depot, New Delhi',
       'Collected hardware kit for Gurugram clients',
       28.6139,
       77.209,
@@ -315,6 +356,9 @@ export function seedDatabase({ force = false } = {}) {
       todayStr,
       'arrived',
       'Vasant Kunj Logistics Hub',
+      'Karan Oberoi',
+      '+91 98104 88321',
+      'Sector B Pocket 7, Vasant Kunj, New Delhi',
       'Equipment calibration check completed',
       28.5293,
       77.1525,
@@ -327,6 +371,9 @@ export function seedDatabase({ force = false } = {}) {
       todayStr,
       'heading_to',
       'DLF CyberHub — Tower B',
+      'Rajesh Malhotra',
+      '+91 98102 44120',
+      'Tower B, 4th Floor, DLF CyberHub, Phase 2, Gurugram',
       'Heading to client server room installation',
       28.495,
       77.0895,
@@ -334,12 +381,15 @@ export function seedDatabase({ force = false } = {}) {
       makeIso(todayStr, 12, 10)
     );
 
-    // 5: Neha (Field Sales) - Active Field Route in Noida
+    // Today: Neha (Field Sales) - Active Field Route in Noida
     const nehaAtt = insertAtt.run(
       userIds[5].id,
       todayStr,
       'field',
-      'Noida Sector 62 Tech Park',
+      'Noida Sector 62 — Stellar IT Park',
+      'Sneha Bhatia',
+      '+91 98711 55230',
+      'Plot C-24, Stellar IT Park, Sector 62, Noida',
       makeIso(todayStr, 9, 51),
       28.6304,
       77.241,
@@ -360,6 +410,9 @@ export function seedDatabase({ force = false } = {}) {
       todayStr,
       'shift_start',
       'ITO Transit Hub',
+      'Meridian Dispatch',
+      '+91 98110 21404',
+      'Vikas Marg Approach, ITO, New Delhi',
       'Departed for East NCR client visits',
       28.6304,
       77.241,
@@ -372,6 +425,9 @@ export function seedDatabase({ force = false } = {}) {
       todayStr,
       'arrived',
       'Noida Sector 18 — Apex Plaza',
+      'Amit Khanna',
+      '+91 98990 11842',
+      'Suite 308, Apex Plaza, Sector 18, Noida',
       'Contract renewal demo with Apex Group',
       28.5708,
       77.3261,
@@ -384,6 +440,9 @@ export function seedDatabase({ force = false } = {}) {
       todayStr,
       'heading_to',
       'Noida Sector 62 — Stellar IT Park',
+      'Sneha Bhatia',
+      '+91 98711 55230',
+      'Plot C-24, Stellar IT Park, Sector 62, Noida',
       'Next stop: 2:00 PM onboarding presentation',
       28.6279,
       77.3649,
@@ -391,12 +450,15 @@ export function seedDatabase({ force = false } = {}) {
       makeIso(todayStr, 12, 35)
     );
 
-    // 6: Kabir (Regional Sales Manager) - In Office HQ
+    // Today: Kabir (Manager) - In Office HQ
     insertAtt.run(
       userIds[6].id,
       todayStr,
       'office',
       'Meridian HQ',
+      null,
+      null,
+      null,
       makeIso(todayStr, 9, 10),
       28.6317,
       77.2166,
@@ -412,12 +474,15 @@ export function seedDatabase({ force = false } = {}) {
       0
     );
 
-    // 7: Meera (Site Inspection) - Completed early morning site inspection and clocked out
+    // Today: Meera (Site Inspection) - Completed early inspection
     const meeraAtt = insertAtt.run(
       userIds[7].id,
       todayStr,
       'field',
       'Okhla Industrial Estate Phase II',
+      'Manish Arora',
+      '+91 98188 73910',
+      'Block B-19, Okhla Industrial Estate Phase II, New Delhi',
       makeIso(todayStr, 8, 45),
       28.5672,
       77.21,
@@ -427,7 +492,7 @@ export function seedDatabase({ force = false } = {}) {
       makeIso(todayStr, 12, 20),
       28.5358,
       77.2732,
-      'Okhla Industrial Estate Phase II',
+      'Block B-19, Okhla Industrial Estate Phase II, New Delhi',
       'Morning audit signed off; shift completed.',
       'present',
       215
@@ -438,6 +503,9 @@ export function seedDatabase({ force = false } = {}) {
       todayStr,
       'shift_start',
       'South Ring Dispatch Point',
+      'Manish Arora',
+      '+91 98188 73910',
+      'Block B-19, Okhla Phase II, New Delhi',
       'Morning audit departure',
       28.5672,
       77.21,
@@ -450,6 +518,9 @@ export function seedDatabase({ force = false } = {}) {
       todayStr,
       'shift_end',
       'Okhla Industrial Estate Phase II',
+      'Manish Arora',
+      '+91 98188 73910',
+      'Block B-19, Okhla Phase II, New Delhi',
       'Safety & compliance inspection completed',
       28.5358,
       77.2732,

@@ -20,12 +20,12 @@ const STYLE_MAP = {
     dot: 'bg-slate-500',
   },
   in_field: {
-    label: 'In Field',
+    label: 'Field Work',
     cls: 'bg-blue-50 text-blue-700 ring-blue-600/15',
     dot: 'bg-blue-500',
   },
   in_office: {
-    label: 'In Office',
+    label: 'Work from Office',
     cls: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15',
     dot: 'bg-emerald-500',
   },
@@ -40,12 +40,12 @@ const STYLE_MAP = {
     dot: 'bg-slate-400',
   },
   field: {
-    label: 'Field',
+    label: 'Field Work',
     cls: 'bg-blue-50 text-blue-700 ring-blue-600/15',
     dot: 'bg-blue-500',
   },
   office: {
-    label: 'Office',
+    label: 'Work from Office',
     cls: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15',
     dot: 'bg-emerald-500',
   },

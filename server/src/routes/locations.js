@@ -6,12 +6,9 @@ import { isValidCoord } from '../utils/geo.js';
 
 const router = express.Router();
 
-router.get('/live', authenticate, requireRole('admin', 'manager'), (req, res) => {
+router.get('/live', authenticate, requireRole('admin'), (req, res) => {
   const workDate = req.query.date || formatLocalDate(new Date());
   const settings = getSettingsMap();
-
-  const deptClause = req.user.role === 'manager' ? 'AND u.department = ?' : '';
-  const params = req.user.role === 'manager' ? [workDate, req.user.department] : [workDate];
 
   const staffRows = db
     .prepare(`
@@ -26,6 +23,9 @@ router.get('/live', authenticate, requireRole('admin', 'manager'), (req, res) =>
         a.id AS attendance_id,
         a.work_mode,
         a.planned_destination,
+        a.customer_name,
+        a.customer_phone,
+        a.customer_address,
         a.check_in_at,
         a.check_in_lat,
         a.check_in_lng,
@@ -41,7 +41,7 @@ router.get('/live', authenticate, requireRole('admin', 'manager'), (req, res) =>
         a.work_minutes
       FROM users u
       LEFT JOIN attendance_logs a ON a.user_id = u.id AND a.work_date = ?
-      WHERE u.status = 'active' ${deptClause}
+      WHERE u.status = 'active'
       ORDER BY
         CASE
           WHEN a.check_in_at IS NOT NULL AND a.check_out_at IS NULL AND a.work_mode = 'field' THEN 0
@@ -51,7 +51,7 @@ router.get('/live', authenticate, requireRole('admin', 'manager'), (req, res) =>
         END,
         u.name ASC
     `)
-    .all(...params);
+    .all(workDate);
 
   const trailStmt = db.prepare(`
     SELECT * FROM field_locations
@@ -63,14 +63,18 @@ router.get('/live', authenticate, requireRole('admin', 'manager'), (req, res) =>
     const trail = trailStmt.all(row.user_id, workDate);
     const latestStop = trail.length > 0 ? trail[trail.length - 1] : null;
 
-    let currentLat = latestStop?.latitude ?? row.check_out_lat ?? row.check_in_lat ?? null;
-    let currentLng = latestStop?.longitude ?? row.check_out_lng ?? row.check_in_lng ?? null;
-    let currentPlace =
+    const currentLat = latestStop?.latitude ?? row.check_out_lat ?? row.check_in_lat ?? null;
+    const currentLng = latestStop?.longitude ?? row.check_out_lng ?? row.check_in_lng ?? null;
+    const currentPlace =
       latestStop?.destination_name ??
       row.check_out_address ??
       row.planned_destination ??
       row.check_in_address ??
       null;
+
+    const currentCustomerName = latestStop?.customer_name ?? row.customer_name ?? null;
+    const currentCustomerPhone = latestStop?.customer_phone ?? row.customer_phone ?? null;
+    const currentCustomerAddress = latestStop?.customer_address ?? row.customer_address ?? null;
 
     let dutyState = 'not_started';
     if (row.check_in_at && !row.check_out_at) {
@@ -85,6 +89,9 @@ router.get('/live', authenticate, requireRole('admin', 'manager'), (req, res) =>
       currentLat,
       currentLng,
       currentPlace,
+      currentCustomerName,
+      currentCustomerPhone,
+      currentCustomerAddress,
       latestStop,
       trail,
     };
@@ -115,6 +122,9 @@ router.post('/visit', authenticate, (req, res) => {
   const {
     visitType = 'heading_to',
     destinationName,
+    customerName,
+    customerPhone,
+    customerAddress,
     purpose,
     latitude,
     longitude,
@@ -126,8 +136,15 @@ router.post('/visit', authenticate, (req, res) => {
     return res.status(400).json({ error: 'Invalid visit checkpoint type' });
   }
 
-  if (!String(destinationName || '').trim()) {
-    return res.status(400).json({ error: 'Destination or site name is required' });
+  if (
+    !String(destinationName || '').trim() ||
+    !String(customerName || '').trim() ||
+    !String(customerPhone || '').trim() ||
+    !String(customerAddress || '').trim()
+  ) {
+    return res.status(400).json({
+      error: 'Person name, contact number, address, and customer location are required',
+    });
   }
 
   if (!isValidCoord(latitude, longitude)) {
@@ -149,14 +166,18 @@ router.post('/visit', authenticate, (req, res) => {
 
   const nowIso = new Date().toISOString();
   const dest = String(destinationName).trim();
+  const cleanName = String(customerName).trim();
+  const cleanPhone = String(customerPhone).trim();
+  const cleanAddress = String(customerAddress).trim();
 
   const saveVisit = db.transaction(() => {
     const resInsert = db
       .prepare(`
         INSERT INTO field_locations (
           user_id, attendance_id, work_date, visit_type,
-          destination_name, purpose, latitude, longitude, accuracy_m, recorded_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          destination_name, customer_name, customer_phone, customer_address,
+          purpose, latitude, longitude, accuracy_m, recorded_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         req.user.id,
@@ -164,6 +185,9 @@ router.post('/visit', authenticate, (req, res) => {
         todayStr,
         visitType,
         dest,
+        cleanName,
+        cleanPhone,
+        cleanAddress,
         purpose ? String(purpose).trim() : null,
         Number(latitude),
         Number(longitude),
@@ -173,9 +197,14 @@ router.post('/visit', authenticate, (req, res) => {
 
     db.prepare(`
       UPDATE attendance_logs
-      SET work_mode = 'field', planned_destination = ?, updated_at = datetime('now')
+      SET work_mode = 'field',
+          planned_destination = ?,
+          customer_name = ?,
+          customer_phone = ?,
+          customer_address = ?,
+          updated_at = datetime('now')
       WHERE id = ?
-    `).run(dest, att.id);
+    `).run(dest, cleanName, cleanPhone, cleanAddress, att.id);
 
     return resInsert.lastInsertRowid;
   });
@@ -189,13 +218,12 @@ router.get('/trail', authenticate, (req, res) => {
   const workDate = req.query.date || formatLocalDate(new Date());
   let targetUserId = req.user.id;
 
-  if (req.query.userId && req.user.role !== 'employee') {
-    const requested = db.prepare('SELECT id, department FROM users WHERE id = ?').get(Number(req.query.userId));
+  if (req.query.userId && req.user.role === 'admin') {
+    const requested = db
+      .prepare('SELECT id FROM users WHERE id = ?')
+      .get(Number(req.query.userId));
     if (!requested) {
       return res.status(404).json({ error: 'Staff member not found' });
-    }
-    if (req.user.role === 'manager' && requested.department !== req.user.department) {
-      return res.status(403).json({ error: 'Managers can only view trails within their department' });
     }
     targetUserId = requested.id;
   }

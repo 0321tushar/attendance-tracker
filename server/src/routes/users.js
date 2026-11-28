@@ -10,15 +10,12 @@ const SAFE_COLS = `
   department, job_title, phone, status, created_at
 `;
 
-router.get('/', authenticate, requireRole('admin', 'manager'), (req, res) => {
+router.get('/', authenticate, requireRole('admin'), (req, res) => {
   const { department = 'all', search = '' } = req.query;
   const where = ['1=1'];
   const params = [];
 
-  if (req.user.role === 'manager') {
-    where.push('department = ?');
-    params.push(req.user.department);
-  } else if (department && department !== 'all') {
+  if (department && department !== 'all') {
     where.push('department = ?');
     params.push(department);
   }
@@ -56,8 +53,11 @@ router.post('/', authenticate, requireRole('admin'), (req, res) => {
   if (!name?.trim() || !email?.trim() || !department?.trim() || !jobTitle?.trim()) {
     return res.status(400).json({ error: 'Name, email, department, and job title are required' });
   }
-  if (!['admin', 'manager', 'employee'].includes(role)) {
-    return res.status(400).json({ error: 'Invalid role' });
+  if (!password || String(password).length < 8) {
+    return res.status(400).json({ error: 'Initial password must be at least 8 characters' });
+  }
+  if (!['admin', 'employee'].includes(role)) {
+    return res.status(400).json({ error: 'Role must be employee or admin' });
   }
   if (!['office', 'field', 'hybrid'].includes(workType)) {
     return res.status(400).json({ error: 'Invalid work type' });
@@ -104,8 +104,8 @@ router.patch('/:id', authenticate, requireRole('admin'), (req, res) => {
 
   const { name, role, workType, department, jobTitle, phone, status, resetPassword } = req.body || {};
 
-  if (role && !['admin', 'manager', 'employee'].includes(role)) {
-    return res.status(400).json({ error: 'Invalid role' });
+  if (role && !['admin', 'employee'].includes(role)) {
+    return res.status(400).json({ error: 'Role must be employee or admin' });
   }
   if (workType && !['office', 'field', 'hybrid'].includes(workType)) {
     return res.status(400).json({ error: 'Invalid work type' });

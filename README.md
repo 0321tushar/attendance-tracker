@@ -1,14 +1,11 @@
 # TrackDesk — Field & Office Staff Attendance Tracker
 
-A client-ready workforce attendance tracker built with **React, Vite, Tailwind CSS, Leaflet (OpenStreetMap), Express, and SQLite**. Supports both **office check-ins** (with headquarters geofence verification) and **field staff tracking** (planned destinations, live GPS checkpoints, daily route trails, and end-of-shift clock-out + logout).
+A client-ready workforce attendance tracker built with **React, Vite, Tailwind CSS, Leaflet (OpenStreetMap), Express, and SQLite**. Supports both **office check-ins** (with headquarters geofence verification) and **field staff tracking** (contact person name, phone, address, customer location, live GPS checkpoints, daily route trails, and end-of-shift clock-out + logout).
 
-## Core Capabilities
+## Roles
 
-- **Role-Based Access Control (JWT):**
-  - **Admin:** Live map across all staff, full attendance logs & CSV/PDF reports, staff directory CRUD, and headquarters geofence/shift policy settings.
-  - **Manager:** Live map and field route tracking for their department, attendance logs, and team roster view.
-  - **Employee (Office / Field):** Clock in (`In Office` or `On Field`), enter planned destination, log field stops/locations throughout the day, and **Clock Out** or **Clock Out & Logout** when work is over.
-- **Live Field & Office Map:** Interactive OpenStreetMap view showing HQ geofence perimeter, active field vs. office markers, and numbered route polylines (`1 -> 2 -> 3`) for field visits.
+- **Employee:** Clock in (`In Office` or `On Field`), enter customer contact name, phone, address, and location where to go, log field stops throughout the day, view personal attendance logs, and **Clock Out** or **Clock Out & Logout** when work is over.
+- **Admin:** Live Field & Office Map across all staff, full attendance logs & CSV/PDF reports, staff directory management (`Employee` or `Admin`), and headquarters geofence & shift policy settings.
 
 ## Run Locally
 
@@ -21,7 +18,5 @@ npm run dev
 - API Server: `http://localhost:4000`
 
 ### Demo Accounts (`Password123!`)
+- **Employee:** `employee@meridian.demo`
 - **Admin:** `admin@meridian.demo`
-- **Manager:** `manager@meridian.demo`
-- **Field Staff:** `field@meridian.demo`
-- **Office Staff:** `office@meridian.demo`

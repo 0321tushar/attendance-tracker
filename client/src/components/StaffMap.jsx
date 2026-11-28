@@ -107,26 +107,35 @@ export default function StaffMap({
           className: '',
           iconSize: [24, 24],
           iconAnchor: [12, 12],
-          html: `<div style="width:24px;height:24px;border-radius:9999px;background:#ffffff;color:#1d4ed8;border:2px solid #2563eb;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;box-shadow:0 1px 4px rgba(15,23,42,0.2);">${
-            index + 1
-          }</div>`,
+          html: `<div style="width:24px;height:24px;border-radius:9999px;background:#ffffff;color:#1d4ed8;border:2px solid #2563eb;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;box-shadow:0 1px 4px rgba(15,23,42,0.2);">${index + 1
+            }</div>`,
         });
 
         L.marker(pt, { icon: stopIcon })
           .bindPopup(
-            `<div style="font-size:12px;line-height:1.45;min-width:170px;">
+            `<div style="font-size:12px;line-height:1.45;min-width:190px;">
               <div style="font-weight:600;color:#0f172a;">Stop ${index + 1}: ${escapeHtml(
-                VISIT_TYPE_LABELS[stop.visit_type] || stop.visit_type
-              )}</div>
-              <div style="color:#1e293b;margin-top:2px;">${escapeHtml(stop.destination_name)}</div>
-              ${
-                stop.purpose
-                  ? `<div style="color:#64748b;margin-top:2px;">${escapeHtml(stop.purpose)}</div>`
-                  : ''
-              }
+              VISIT_TYPE_LABELS[stop.visit_type] || stop.visit_type
+            )}</div>
+              <div style="color:#1e293b;margin-top:2px;font-weight:500;">${escapeHtml(stop.destination_name)}</div>
+              ${stop.customer_name
+              ? `<div style="color:#334155;margin-top:2px;">Contact: ${escapeHtml(stop.customer_name)}${stop.customer_phone ? ` (${escapeHtml(stop.customer_phone)})` : ''
+              }</div>`
+              : ''
+            }
+              ${stop.customer_address
+              ? `<div style="color:#64748b;margin-top:2px;font-size:11px;">${escapeHtml(
+                stop.customer_address
+              )}</div>`
+              : ''
+            }
+              ${stop.purpose
+              ? `<div style="color:#64748b;margin-top:2px;">${escapeHtml(stop.purpose)}</div>`
+              : ''
+            }
               <div style="color:#64748b;margin-top:4px;font-size:11px;">${escapeHtml(
-                formatTime(stop.recorded_at)
-              )}</div>
+              formatTime(stop.recorded_at)
+            )}</div>
             </div>`
           )
           .addTo(group);
@@ -144,8 +153,8 @@ export default function StaffMap({
         person.dutyState === 'in_field'
           ? '#2563eb'
           : person.dutyState === 'in_office'
-          ? '#059669'
-          : '#475569';
+            ? '#059669'
+            : '#475569';
 
       const ringStyle = isSelected
         ? 'box-shadow:0 0 0 4px rgba(37,99,235,0.28), 0 3px 8px rgba(15,23,42,0.3);'
@@ -162,19 +171,31 @@ export default function StaffMap({
 
       const marker = L.marker(pt, { icon: staffIcon, zIndexOffset: isSelected ? 500 : 100 });
       marker.bindPopup(
-        `<div style="font-size:12px;line-height:1.45;min-width:170px;">
+        `<div style="font-size:12px;line-height:1.45;min-width:190px;">
           <div style="font-weight:600;color:#0f172a;">${escapeHtml(person.name)}</div>
           <div style="color:#64748b;font-size:11px;">${escapeHtml(person.job_title)}</div>
-          <div style="margin-top:4px;color:#1e293b;">${escapeHtml(
-            person.currentPlace || 'Checked in'
-          )}</div>
-          ${
-            person.check_in_at
-              ? `<div style="margin-top:3px;color:#64748b;font-size:11px;">In: ${escapeHtml(
-                  formatTime(person.check_in_at)
-                )}${person.check_out_at ? ` · Out: ${escapeHtml(formatTime(person.check_out_at))}` : ''}</div>`
-              : ''
-          }
+          <div style="margin-top:4px;color:#1e293b;font-weight:500;">${escapeHtml(
+          person.currentPlace || 'Checked in'
+        )}</div>
+          ${person.currentCustomerName
+          ? `<div style="margin-top:2px;color:#334155;">Contact: ${escapeHtml(
+            person.currentCustomerName
+          )}${person.currentCustomerPhone ? ` (${escapeHtml(person.currentCustomerPhone)})` : ''
+          }</div>`
+          : ''
+        }
+          ${person.currentCustomerAddress
+          ? `<div style="margin-top:2px;color:#64748b;font-size:11px;">${escapeHtml(
+            person.currentCustomerAddress
+          )}</div>`
+          : ''
+        }
+          ${person.check_in_at
+          ? `<div style="margin-top:3px;color:#64748b;font-size:11px;">In: ${escapeHtml(
+            formatTime(person.check_in_at)
+          )}${person.check_out_at ? ` · Out: ${escapeHtml(formatTime(person.check_out_at))}` : ''}</div>`
+          : ''
+        }
         </div>`
       );
 

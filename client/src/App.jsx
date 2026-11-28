@@ -46,7 +46,7 @@ export default function App() {
             <Route
               path="/live-map"
               element={
-                <RequireAuth roles={['admin', 'manager']}>
+                <RequireAuth roles={['admin']}>
                   <LiveMapPage />
                 </RequireAuth>
               }
@@ -55,7 +55,7 @@ export default function App() {
             <Route
               path="/team"
               element={
-                <RequireAuth roles={['admin', 'manager']}>
+                <RequireAuth roles={['admin']}>
                   <TeamPage />
                 </RequireAuth>
               }

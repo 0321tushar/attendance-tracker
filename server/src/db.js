@@ -15,6 +15,13 @@ export const db = new Database(dbPath);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
+function ensureColumn(tableName, columnName, columnDef) {
+  const cols = db.prepare(`PRAGMA table_info(${tableName})`).all();
+  if (!cols.some((c) => c.name === columnName)) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDef}`);
+  }
+}
+
 export function initSchema() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS settings (
@@ -28,7 +35,7 @@ export function initSchema() {
       name TEXT NOT NULL,
       email TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('admin', 'manager', 'employee')),
+      role TEXT NOT NULL CHECK(role IN ('admin', 'employee')),
       work_type TEXT NOT NULL DEFAULT 'office' CHECK(work_type IN ('office', 'field', 'hybrid')),
       department TEXT NOT NULL,
       job_title TEXT NOT NULL,
@@ -43,6 +50,9 @@ export function initSchema() {
       work_date TEXT NOT NULL,
       work_mode TEXT NOT NULL DEFAULT 'office' CHECK(work_mode IN ('office', 'field')),
       planned_destination TEXT,
+      customer_name TEXT,
+      customer_phone TEXT,
+      customer_address TEXT,
       check_in_at TEXT,
       check_in_lat REAL,
       check_in_lng REAL,
@@ -68,6 +78,9 @@ export function initSchema() {
       work_date TEXT NOT NULL,
       visit_type TEXT NOT NULL DEFAULT 'checkpoint' CHECK(visit_type IN ('shift_start', 'heading_to', 'arrived', 'completed', 'checkpoint', 'shift_end')),
       destination_name TEXT NOT NULL,
+      customer_name TEXT,
+      customer_phone TEXT,
+      customer_address TEXT,
       purpose TEXT,
       latitude REAL NOT NULL,
       longitude REAL NOT NULL,
@@ -80,6 +93,14 @@ export function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_field_loc_user_date ON field_locations(user_id, work_date);
     CREATE INDEX IF NOT EXISTS idx_field_loc_att ON field_locations(attendance_id);
   `);
+
+  ensureColumn('attendance_logs', 'customer_name', 'TEXT');
+  ensureColumn('attendance_logs', 'customer_phone', 'TEXT');
+  ensureColumn('attendance_logs', 'customer_address', 'TEXT');
+
+  ensureColumn('field_locations', 'customer_name', 'TEXT');
+  ensureColumn('field_locations', 'customer_phone', 'TEXT');
+  ensureColumn('field_locations', 'customer_address', 'TEXT');
 }
 
 export function getSettingsMap() {

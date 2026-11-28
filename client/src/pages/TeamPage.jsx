@@ -133,7 +133,9 @@ export default function TeamPage() {
           method: 'POST',
           body: JSON.stringify(form),
         });
-        setNotice(`Added ${form.name} to the roster.`);
+        setNotice(
+          `Created account for ${form.name} (${form.email}). Share their email and initial password to sign in.`
+        );
       }
       setModalOpen(false);
       await loadTeam();
@@ -193,7 +195,7 @@ export default function TeamPage() {
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800"
           >
             <UserPlus className="h-3.5 w-3.5" />
-            <span>Add staff member</span>
+            <span>Create employee account</span>
           </button>
         )}
       </div>
@@ -203,22 +205,20 @@ export default function TeamPage() {
           <button
             type="button"
             onClick={() => setTab('directory')}
-            className={`border-b-2 pb-2.5 text-xs font-medium transition ${
-              tab === 'directory'
+            className={`border-b-2 pb-2.5 text-xs font-medium transition ${tab === 'directory'
                 ? 'border-slate-900 text-slate-900'
                 : 'border-transparent text-slate-500 hover:text-slate-900'
-            }`}
+              }`}
           >
             Staff Directory
           </button>
           <button
             type="button"
             onClick={() => setTab('policy')}
-            className={`border-b-2 pb-2.5 text-xs font-medium transition ${
-              tab === 'policy'
+            className={`border-b-2 pb-2.5 text-xs font-medium transition ${tab === 'policy'
                 ? 'border-slate-900 text-slate-900'
                 : 'border-transparent text-slate-500 hover:text-slate-900'
-            }`}
+              }`}
           >
             Office Geofence &amp; Shift Policy
           </button>
@@ -459,8 +459,12 @@ export default function TeamPage() {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? `Edit ${editing.name}` : 'Add Staff Member'}
-        description="Assign role-based access and default office or field work type."
+        title={editing ? `Edit ${editing.name}` : 'Create Employee Account'}
+        description={
+          editing
+            ? 'Update role, work type, status, or reset password.'
+            : 'Only admins can create new accounts and issue initial login credentials.'
+        }
       >
         <form onSubmit={handleSaveMember} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -519,7 +523,6 @@ export default function TeamPage() {
                 className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900"
               >
                 <option value="employee">Employee</option>
-                <option value="manager">Manager</option>
                 <option value="admin">Admin</option>
               </select>
             </div>
@@ -530,8 +533,8 @@ export default function TeamPage() {
                 onChange={(e) => setForm({ ...form, workType: e.target.value })}
                 className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900"
               >
-                <option value="field">Field</option>
-                <option value="office">Office</option>
+                <option value="field">Field Work</option>
+                <option value="office">Work from Office</option>
                 <option value="hybrid">Hybrid</option>
               </select>
             </div>
