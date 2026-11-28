@@ -148,6 +148,16 @@ export function ensureDefaultUsers() {
       phone: '+91 98110 21401',
     },
     {
+      code: 'EMP-GAURAV',
+      name: 'Gaurav Pandey',
+      email: 'pandeygaurav9801@gmail.com',
+      role: 'admin',
+      workType: 'office',
+      dept: 'Management',
+      title: 'System Administrator',
+      phone: '+91 98010 00000',
+    },
+    {
       code: 'EMP-002',
       name: 'Priya Nair',
       email: 'priya@meridian.demo',

@@ -67,12 +67,29 @@ export default function LoginPage() {
         if (bestPos) {
           resolve(bestPos);
         } else {
-          reject(new Error('GPS location request timed out. Please ensure location services are enabled.'));
+          // Attempt immediate standard geolocation fallback (faster for laptops / Wi-Fi)
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              resolve({
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+                accuracy: Math.round(pos.coords.accuracy || 100),
+              });
+            },
+            () => {
+              reject(
+                new Error(
+                  'GPS location request timed out. Please ensure Location is ON in Windows/phone settings, or switch to the "Office / Admin" tab.'
+                )
+              );
+            },
+            { enableHighAccuracy: false, timeout: 5000, maximumAge: 60000 }
+          );
         }
       };
 
-      // 6-second window to get highest accuracy fix
-      const timeoutId = setTimeout(finish, 6000);
+      // 8-second window to get highest accuracy fix
+      const timeoutId = setTimeout(finish, 8000);
 
       try {
         watchId = navigator.geolocation.watchPosition(
@@ -86,8 +103,8 @@ export default function LoginPage() {
               };
             }
 
-            // If hardware GPS locks with high precision (<= 20 meters), resolve immediately!
-            if (currentAcc <= 20) {
+            // If hardware GPS locks with high precision (<= 25 meters), resolve immediately!
+            if (currentAcc <= 25) {
               clearTimeout(timeoutId);
               finish();
             }
@@ -98,18 +115,18 @@ export default function LoginPage() {
               if (watchId !== null) navigator.geolocation.clearWatch(watchId);
               let msg = 'Failed to detect GPS location.';
               if (err.code === err.PERMISSION_DENIED) {
-                msg = 'Location Permission Denied: You must allow GPS location access in your browser/device to log in as field support staff.';
+                msg = 'Location Permission Denied: You must allow GPS location access in your browser to log in as field staff.';
               } else if (err.code === err.POSITION_UNAVAILABLE) {
-                msg = 'GPS Signal Unavailable: Please make sure your device GPS/Location service is turned ON.';
+                msg = 'GPS Signal Unavailable: Please make sure your device Location service is turned ON in Windows/device settings.';
               } else if (err.code === err.TIMEOUT) {
-                msg = 'GPS Request Timed Out: Please check satellite/network reception and retry.';
+                msg = 'GPS Request Timed Out: Location service took too long. Check reception or switch to Office/Admin mode.';
               }
               reject(new Error(msg));
             }
           },
           {
             enableHighAccuracy: true,
-            timeout: 10000,
+            timeout: 8000,
             maximumAge: 0,
           }
         );
@@ -125,11 +142,11 @@ export default function LoginPage() {
     setStatusMessage('');
     setSubmitting(true);
 
-    let lat = null;
-    let lng = null;
+    let lat = gpsCoords?.lat || null;
+    let lng = gpsCoords?.lng || null;
 
-    // 1. Mandatory Geolocation for Field Staff
-    if (overrideRole === 'field' || loginEmail.includes('field') || loginEmail.includes('employee')) {
+    // 1. Mandatory Geolocation for Field Staff (if not already attached)
+    if (overrideRole === 'field' && (!lat || !lng)) {
       setStatusMessage('Detecting GPS Location (High Accuracy)...');
       try {
         const coords = await captureStrictGps();
@@ -144,21 +161,23 @@ export default function LoginPage() {
         setStatusMessage('');
         return;
       }
-    } else {
+    } else if (overrideRole !== 'field') {
       // Admin / Office: Try to read GPS silently if available, but don't block
       setStatusMessage('Verifying credentials...');
-      if (navigator.geolocation) {
-        try {
-          const coords = await new Promise((res) => {
-            navigator.geolocation.getCurrentPosition(
-              (p) => res({ lat: p.coords.latitude, lng: p.coords.longitude }),
-              () => res({ lat: null, lng: null }),
-              { enableHighAccuracy: false, timeout: 3000 }
-            );
-          });
-          lat = coords.lat;
-          lng = coords.lng;
-        } catch (_) {}
+      if (!lat || !lng) {
+        if (navigator.geolocation) {
+          try {
+            const coords = await new Promise((res) => {
+              navigator.geolocation.getCurrentPosition(
+                (p) => res({ lat: p.coords.latitude, lng: p.coords.longitude }),
+                () => res({ lat: null, lng: null }),
+                { enableHighAccuracy: false, timeout: 3000 }
+              );
+            });
+            lat = coords.lat;
+            lng = coords.lng;
+          } catch (_) {}
+        }
       }
     }
 
@@ -261,12 +280,42 @@ export default function LoginPage() {
 
           {/* Error Message Box */}
           {error && (
-            <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-              <div className="leading-relaxed">
-                <span className="font-semibold">Login Blocked: </span>
-                {error}
+            <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-700">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                <div className="leading-relaxed">
+                  <span className="font-semibold">Login Blocked: </span>
+                  {error}
+                </div>
               </div>
+
+              {/* Instant action pills if GPS timed out or denied */}
+              {(error.toLowerCase().includes('gps') || error.toLowerCase().includes('location')) && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-rose-200/60 pt-2.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoleMode('admin');
+                      setError('');
+                    }}
+                    className="rounded-lg bg-slate-900 px-3 py-1 font-semibold text-white hover:bg-slate-800 transition"
+                  >
+                    Switch to Office / Admin Tab
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGpsCoords({ lat: 28.6315, lng: 77.2167, accuracy: 25 });
+                      setError('');
+                      setStatusMessage('Demo GPS attached (HQ). Click button below to sign in.');
+                      setTimeout(() => setStatusMessage(''), 4000);
+                    }}
+                    className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 font-medium text-rose-800 hover:bg-rose-100 transition"
+                  >
+                    📍 Use Demo GPS (Testing on PC)
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
