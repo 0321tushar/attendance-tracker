@@ -17,6 +17,9 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  Route,
+  Milestone,
+  Calendar,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
@@ -25,6 +28,9 @@ import {
   formatDuration,
   formatTime,
   getGreeting,
+  formatReadableDate,
+  formatDateInput,
+  addDaysInput,
 } from '../lib/format';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
@@ -119,10 +125,20 @@ export default function DashboardPage() {
   // Map route modal state
   const [mapModalOpen, setMapModalOpen] = useState(false);
 
+  // Daily attendance history & day detail modal state
+  const [recentLogs, setRecentLogs] = useState([]);
+  const [selectedDetailRecord, setSelectedDetailRecord] = useState(null);
+  const [loadingDetailId, setLoadingDetailId] = useState(null);
+
   const loadAll = useCallback(async () => {
     try {
       const todayRes = await apiFetch('/attendance/today');
       setTodayData(todayRes);
+
+      try {
+        const histRes = await apiFetch(`/attendance?startDate=${addDaysInput(formatDateInput(), -14)}&endDate=${formatDateInput()}`);
+        setRecentLogs(histRes.logs || []);
+      } catch (_) {}
 
       if (isPrivileged) {
         const liveRes = await apiFetch('/locations/live');
@@ -134,6 +150,24 @@ export default function DashboardPage() {
       setLoading(false);
     }
   }, [isPrivileged]);
+
+  const handleOpenDayDetail = async (row) => {
+    setLoadingDetailId(row.id);
+    try {
+      const res = await apiFetch(`/attendance/${row.id}/detail`);
+      setSelectedDetailRecord({
+        ...row,
+        ...res.log,
+        stops: res.stops || [],
+        totalDistanceKm: res.totalDistanceKm || row.distance_km || 0,
+        timeline: res.timeline || [],
+      });
+    } catch (_) {
+      setSelectedDetailRecord(row);
+    } finally {
+      setLoadingDetailId(null);
+    }
+  };
 
   useEffect(() => {
     loadAll();
@@ -624,63 +658,31 @@ export default function DashboardPage() {
                   <button
                     type="button"
                     onClick={handleOpenEndTask}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-600 focus:outline-none"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600 focus:outline-none"
                   >
                     <CheckCircle2 className="h-4 w-4" />
-                    <span>End Task</span>
+                    <span>🚪 Clock Out of Office</span>
                   </button>
                 ) : (
                   <button
                     type="button"
                     disabled={locating}
                     onClick={handleOpenNextTask}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60 focus:outline-none"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60 focus:outline-none"
                   >
                     <MapPin className="h-4 w-4" />
-                    <span>{locating ? 'Locating...' : '📍 Locate & Start Next Task / Office'}</span>
+                    <span>{locating ? 'Locating...' : '📍 Locate & Start 2nd Office Work'}</span>
                   </button>
                 )
-              )}
-
-              {todayLog.work_mode === 'field' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setVisitForm({
-                      visitType: 'checkpoint',
-                      destinationName: currentDest,
-                      customerName: currentCustName,
-                      customerPhone: currentCustPhone,
-                      customerAddress: currentCustAddress,
-                      purpose: '',
-                      lat: String(currentLat || coords?.lat || settings?.office_lat || '28.6315'),
-                      lng: String(currentLng || coords?.lng || settings?.office_lng || '77.2167'),
-                    });
-                    setVisitModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-                >
-                  <Navigation className="h-3.5 w-3.5 text-slate-500" />
-                  <span>Update checkpoint</span>
-                </button>
               )}
 
               <button
                 type="button"
                 onClick={() => openClockOut(false)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 transition hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
               >
-                <Clock className="h-3.5 w-3.5" />
-                <span>Clock out</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => openClockOut(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white transition hover:bg-slate-800"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>Clock out &amp; logout</span>
+                <LogOut className="h-3.5 w-3.5 text-slate-500" />
+                <span>🏁 End Shift (Done for Day)</span>
               </button>
             </div>
           )}
@@ -876,28 +878,28 @@ export default function DashboardPage() {
             {/* Active Task / Completed Task Action Banner for Field Staff */}
             {todayLog.work_mode === 'field' && !todayLog.check_out_at && (
               isTaskInProgress ? (
-                <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-4">
+                <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-4 shadow-sm">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-start gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-white shadow-sm">
-                        <Navigation className="h-5 w-5" />
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white shadow-sm">
+                        <Building2 className="h-6 w-6" />
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-inset ring-amber-500/20">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 ring-1 ring-inset ring-amber-500/20">
                             <span className="h-1.5 w-1.5 rounded-full bg-amber-600 animate-pulse" />
-                            Active Task in Progress
+                            Office Work in Progress ({stops.filter(s => s.visit_type === 'completed').length === 0 ? '1st Office' : `Office ${stops.filter(s => s.visit_type === 'completed').length + 1}`})
                           </span>
-                          <span className="text-[11px] text-slate-500">
+                          <span className="text-[11px] font-medium text-slate-500">
                             Since {formatTime(currentTaskStartTime)}
                           </span>
                         </div>
-                        <p className="mt-1 text-sm font-semibold text-slate-900">
+                        <p className="mt-1 text-sm font-bold text-slate-900">
                           {currentDest}
                         </p>
                         {currentCustName && (
                           <p className="mt-0.5 text-xs text-slate-700">
-                            Contact: <span className="font-medium">{currentCustName}</span>
+                            Contact Person: <span className="font-semibold">{currentCustName}</span>
                             {currentCustPhone && (
                               <a
                                 href={`tel:${currentCustPhone}`}
@@ -918,42 +920,52 @@ export default function DashboardPage() {
                     <button
                       type="button"
                       onClick={handleOpenEndTask}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2.5 text-xs font-semibold text-white shadow hover:bg-amber-600 transition"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-xs font-bold text-white shadow hover:bg-amber-600 transition active:scale-[0.99]"
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      <span>End Task</span>
+                      <span>🚪 Clock Out of this Office</span>
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4">
+                <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-4 shadow-sm">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-start gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-sm">
-                        <CheckCircle2 className="h-5 w-5" />
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-sm">
+                        <CheckCircle2 className="h-6 w-6" />
                       </div>
                       <div>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-600/20">
-                          ✓ Previous Task Completed
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 ring-1 ring-inset ring-emerald-600/20">
+                          ✓ Office Work Completed
                         </span>
-                        <p className="mt-1 text-xs font-medium text-slate-900">
-                          Work finished at {currentDest}
+                        <p className="mt-1 text-xs font-bold text-slate-900">
+                          1st Office work ended at {currentDest}
                         </p>
                         <p className="mt-0.5 text-[11px] text-slate-600">
-                          Click below to capture your current location and track your next office or customer visit.
+                          Click below to locate your current GPS and start work at your 2nd office / client site.
                         </p>
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={locating}
-                      onClick={handleOpenNextTask}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow hover:bg-blue-700 transition disabled:opacity-60"
-                    >
-                      <MapPin className="h-4 w-4" />
-                      <span>{locating ? 'Locating...' : '📍 Locate & Start Next Task / Office'}</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={locating}
+                        onClick={handleOpenNextTask}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-xs font-bold text-white shadow hover:bg-blue-700 transition disabled:opacity-60 active:scale-[0.99]"
+                      >
+                        <MapPin className="h-4 w-4" />
+                        <span>{locating ? 'Locating...' : '📍 Locate & Start 2nd Office Work'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openClockOut(false)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 transition"
+                      >
+                        <LogOut className="h-4 w-4 text-slate-500" />
+                        <span>🏁 End Shift</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               )
@@ -1278,6 +1290,105 @@ export default function DashboardPage() {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Daily Attendance History & Travel KM */}
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 pb-4">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <Calendar className="h-4 w-4 text-indigo-600" />
+              <span>Daily Attendance History &amp; Travel KM</span>
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Daily status for past 14 days. Click on any <span className="font-semibold text-emerald-700">Present</span> badge to view that day&apos;s full working hours, KM distance &amp; journey route!
+            </p>
+          </div>
+          <Link
+            to="/attendance"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+          >
+            <span>Full Report &amp; Filters</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-500">
+                <th className="px-4 py-3 font-medium">Date</th>
+                <th className="px-4 py-3 font-medium">Work Mode</th>
+                <th className="px-4 py-3 font-medium">Daily Status</th>
+                <th className="px-4 py-3 font-medium">Working Hours</th>
+                <th className="px-4 py-3 font-medium">Total Distance (KM)</th>
+                <th className="px-4 py-3 font-medium">Office Stops</th>
+                <th className="px-4 py-3 font-medium text-right">Day Timeline</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {recentLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
+                    No past attendance records found for this period.
+                  </td>
+                </tr>
+              ) : (
+                recentLogs.map((log) => (
+                  <tr key={log.id} className="hover:bg-slate-50/70 transition">
+                    <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-900">
+                      {formatReadableDate(log.work_date)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                        log.work_mode === 'field' ? 'bg-blue-50 text-blue-700' : 'bg-slate-100 text-slate-700'
+                      }`}>
+                        {log.work_mode === 'field' ? 'Field Work' : 'Office Mode'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenDayDetail(log)}
+                        title="Click to view full working hours, KM distance & journey timeline"
+                        className="group inline-flex items-center gap-1 cursor-pointer transition hover:scale-105 focus:outline-none"
+                      >
+                        <StatusBadge value={log.status} />
+                        <span className="text-[10px] text-slate-400 opacity-0 group-hover:opacity-100 transition">🔍 View</span>
+                      </button>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums font-medium text-slate-700">
+                      {formatDuration(log.work_minutes)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums font-semibold text-slate-800">
+                      {log.distance_km > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs text-emerald-800 font-mono">
+                          🚗 {log.distance_km} km
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 font-mono text-xs">0.0 km</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">
+                      {(log.stops_count || 0) + (log.check_in_at ? 1 : 0)} office stop{((log.stops_count || 0) + (log.check_in_at ? 1 : 0)) === 1 ? '' : 's'}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenDayDetail(log)}
+                        disabled={loadingDetailId === log.id}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:border-indigo-400 hover:bg-indigo-50/50 transition shadow-2xs"
+                      >
+                        <MapPin className="h-3.5 w-3.5 text-indigo-600" />
+                        <span>{loadingDetailId === log.id ? 'Loading...' : 'Timeline & Route'}</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Admin / Manager Team Snapshot */}
@@ -1642,12 +1753,12 @@ export default function DashboardPage() {
         </form>
       </Modal>
 
-      {/* End Task Modal */}
+      {/* End Task / Clock Out Office Modal */}
       <Modal
         open={endTaskModalOpen}
         onClose={() => setEndTaskModalOpen(false)}
-        title="End Current Task / Complete Work"
-        description="Records your task completion at this location and updates your daily timeline."
+        title="🚪 Clock Out of Office Work"
+        description="Records your clock-out at this office location and updates your daily timeline."
         maxWidth="max-w-md"
       >
         <form onSubmit={handleConfirmEndTask} className="space-y-4">
@@ -1664,19 +1775,19 @@ export default function DashboardPage() {
             )}
             <div className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>Location and current GPS will be recorded on completion</span>
+              <span>Office clock-out time and live GPS coordinates will be recorded</span>
             </div>
           </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-700">
-              Work summary / Completion remarks (optional)
+              Work summary / Handover remarks (optional)
             </label>
             <textarea
               rows={3}
               value={endTaskRemarks}
               onChange={(e) => setEndTaskRemarks(e.target.value)}
-              placeholder="e.g. Work completed, client sign-off received, handed over deliverables"
+              placeholder="e.g. 1st office work completed, hand-over done, moving to next location"
               className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
             />
           </div>
@@ -1695,18 +1806,18 @@ export default function DashboardPage() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-amber-600 disabled:opacity-60"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>{submitting ? 'Ending task...' : 'Confirm & End Task'}</span>
+              <span>{submitting ? 'Clocking out...' : 'Confirm Clock Out of Office'}</span>
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Locate & Start Next Task Modal */}
+      {/* Locate & Start Next Task / 2nd Office Modal */}
       <Modal
         open={nextTaskModalOpen}
         onClose={() => setNextTaskModalOpen(false)}
-        title="📍 Start Next Task / Office Visit"
-        description="Your live GPS location was detected. Enter the destination or customer details for your next visit."
+        title="📍 Locate & Start 2nd Office Work"
+        description="Your live GPS location was detected. Enter details for your next office / client visit."
       >
         <form onSubmit={handleConfirmNextTask} className="space-y-3.5">
           {nextTaskForm.resolvedAddress && (
@@ -1726,8 +1837,8 @@ export default function DashboardPage() {
               onChange={(e) => setNextTaskForm({ ...nextTaskForm, visitType: e.target.value })}
               className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
             >
-              <option value="heading_to">Heading to next location / client site</option>
-              <option value="arrived">Arrived at next location / office</option>
+              <option value="heading_to">Heading to 2nd Office / Client site</option>
+              <option value="arrived">Arrived at 2nd Office / Client site</option>
             </select>
           </div>
 
@@ -1763,7 +1874,7 @@ export default function DashboardPage() {
 
           <div>
             <label className="block text-xs font-medium text-slate-700">
-              Next Destination / Office Name (Where to go)
+              2nd Destination / Office Name (Where to go)
             </label>
             <input
               type="text"
@@ -1878,22 +1989,27 @@ export default function DashboardPage() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>{submitting ? 'Starting...' : 'Start Next Task'}</span>
+              <span>{submitting ? 'Starting...' : 'Start 2nd Office Work'}</span>
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Interactive Map Modal */}
-      {mapModalOpen && todayLog && (
+      {/* Interactive Map & Day Detail Modal */}
+      {(mapModalOpen || selectedDetailRecord) && (
         <AttendanceMapModal
-          record={{
-            ...todayLog,
-            stops,
-            user_name: user?.name,
-            employee_code: user?.employee_code,
+          record={
+            selectedDetailRecord || {
+              ...todayLog,
+              stops,
+              user_name: user?.name,
+              employee_code: user?.employee_code,
+            }
+          }
+          onClose={() => {
+            setMapModalOpen(false);
+            setSelectedDetailRecord(null);
           }}
-          onClose={() => setMapModalOpen(false)}
         />
       )}
     </div>

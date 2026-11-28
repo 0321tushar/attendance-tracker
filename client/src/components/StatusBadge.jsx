@@ -1,6 +1,6 @@
 const STYLE_MAP = {
   present: {
-    label: 'On Time',
+    label: 'Present',
     cls: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15',
     dot: 'bg-emerald-500',
   },

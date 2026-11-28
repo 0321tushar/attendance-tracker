@@ -191,44 +191,47 @@ export function seedDatabase({ force = false } = {}) {
       userIds.forEach((u, idx) => {
         const isField = u.work_type === 'field';
         const mode = isField ? 'field' : 'office';
-        const isLate = (offset + idx) % 9 === 0;
+        const isAbsent = (offset + idx) % 11 === 0;
+        const isLate = !isAbsent && ((offset + idx) % 5 === 0);
         const inH = 9;
         const inM = isLate ? 52 : 12 + ((idx * 4 + offset) % 24);
         const outH = 18;
         const outM = 10 + ((idx * 3 + offset) % 25);
-        const inIso = makeIso(dateStr, inH, inM);
-        const outIso = makeIso(dateStr, outH, outM);
-        const mins = Math.round((new Date(outIso) - new Date(inIso)) / 60000);
+        const inIso = isAbsent ? null : makeIso(dateStr, inH, inM);
+        const outIso = isAbsent ? null : makeIso(dateStr, outH, outM);
+        const mins = isAbsent ? 0 : Math.round((new Date(outIso) - new Date(inIso)) / 60000);
 
         const cust = sampleCustomers[(idx + offset) % sampleCustomers.length];
-        const lat = isField ? 28.5355 + idx * 0.02 : 28.6316;
-        const lng = isField ? 77.265 + idx * 0.025 : 77.2169;
-        const addr = isField ? cust.address : 'Meridian HQ — Connaught Place';
+        const lat = isAbsent ? null : (isField ? 28.5355 + idx * 0.02 : 28.6316);
+        const lng = isAbsent ? null : (isField ? 77.265 + idx * 0.025 : 77.2169);
+        const addr = isAbsent ? null : (isField ? cust.address : 'Meridian HQ — Connaught Place');
+
+        const status = isAbsent ? 'absent' : (isLate ? 'late' : 'present');
 
         const res = insertAtt.run(
           u.id,
           dateStr,
           mode,
-          isField ? cust.location : 'Head office operations',
-          isField ? cust.name : null,
-          isField ? cust.phone : null,
-          isField ? cust.address : null,
+          isAbsent ? 'Absent / Leave' : (isField ? cust.location : 'Head office operations'),
+          isAbsent ? null : (isField ? cust.name : null),
+          isAbsent ? null : (isField ? cust.phone : null),
+          isAbsent ? null : (isField ? cust.address : null),
           inIso,
           lat,
           lng,
           addr,
-          isField ? null : 1,
-          isField ? null : 45,
+          isField || isAbsent ? null : 1,
+          isField || isAbsent ? null : 45,
           outIso,
           lat,
           lng,
           addr,
-          'Day completed and verified',
-          isLate ? 'late' : 'present',
+          isAbsent ? 'Unplanned leave' : 'Day completed and verified',
+          status,
           mins
         );
 
-        if (isField) {
+        if (isField && !isAbsent) {
           insertLoc.run(
             u.id,
             res.lastInsertRowid,

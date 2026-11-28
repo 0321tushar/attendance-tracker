@@ -7,7 +7,7 @@ import {
   determineCheckInStatus,
   formatLocalDate,
 } from '../utils/date.js';
-import { haversineMeters, isValidCoord, reverseGeocode } from '../utils/geo.js';
+import { haversineMeters, isValidCoord, reverseGeocode, calculateRouteDistanceKm } from '../utils/geo.js';
 
 const router = express.Router();
 
@@ -347,7 +347,38 @@ router.get('/', authenticate, (req, res) => {
     `)
     .all(...params);
 
-  res.json({ logs });
+  // Compute total travel distance (KM) for each attendance log
+  const attIds = logs.map((l) => l.id).filter(Boolean);
+  let stopsByAtt = {};
+  if (attIds.length > 0) {
+    try {
+      const placeholders = attIds.map(() => '?').join(',');
+      const allStops = db
+        .prepare(`
+          SELECT attendance_id, latitude, longitude, destination_name, recorded_at, visit_type
+          FROM field_locations
+          WHERE attendance_id IN (${placeholders})
+          ORDER BY recorded_at ASC
+        `)
+        .all(...attIds);
+
+      for (const s of allStops) {
+        if (!stopsByAtt[s.attendance_id]) stopsByAtt[s.attendance_id] = [];
+        stopsByAtt[s.attendance_id].push(s);
+      }
+    } catch (_) {}
+  }
+
+  const enrichedLogs = logs.map((l) => {
+    const s = stopsByAtt[l.id] || [];
+    const distKm = calculateRouteDistanceKm(l.check_in_lat, l.check_in_lng, s, l.check_out_lat, l.check_out_lng);
+    return {
+      ...l,
+      distance_km: distKm,
+    };
+  });
+
+  res.json({ logs: enrichedLogs });
 });
 
 router.get('/:id/detail', authenticate, (req, res) => {
@@ -379,7 +410,92 @@ router.get('/:id/detail', authenticate, (req, res) => {
     .prepare('SELECT * FROM field_locations WHERE attendance_id = ? ORDER BY recorded_at ASC, id ASC')
     .all(log.id);
 
-  res.json({ log, stops });
+  const totalDistanceKm = calculateRouteDistanceKm(
+    log.check_in_lat,
+    log.check_in_lng,
+    stops,
+    log.check_out_lat,
+    log.check_out_lng
+  );
+
+  // Generate clear step-by-step day journey timeline
+  const timeline = [];
+  if (log.check_in_at) {
+    timeline.push({
+      time: log.check_in_at,
+      title: 'Shift Started & Clocked In',
+      subtitle: log.planned_destination || log.check_in_address || 'Office 1 Assignment',
+      address: log.check_in_address || 'Office / Starting Point',
+      lat: log.check_in_lat,
+      lng: log.check_in_lng,
+      type: 'check_in',
+    });
+  }
+
+  let prevCoord = log.check_in_lat && log.check_in_lng ? { lat: log.check_in_lat, lng: log.check_in_lng } : null;
+
+  for (let i = 0; i < stops.length; i++) {
+    const s = stops[i];
+    let type = 'office_work';
+    let title = `Office Stop: ${s.destination_name}`;
+    if (s.visit_type === 'completed') {
+      type = 'completed';
+      title = `Office Work Ended / Clocked Out: ${s.destination_name}`;
+    } else if (s.visit_type === 'shift_start') {
+      type = 'check_in';
+      title = `Started Office Work: ${s.destination_name}`;
+    } else if (s.visit_type === 'heading_to') {
+      type = 'travel';
+      title = `Heading to Next Office: ${s.destination_name}`;
+    }
+
+    let hopKm = 0;
+    if (prevCoord && isValidCoord(s.latitude, s.longitude)) {
+      hopKm = Number((haversineMeters(prevCoord.lat, prevCoord.lng, Number(s.latitude), Number(s.longitude)) / 1000).toFixed(1));
+    }
+    if (isValidCoord(s.latitude, s.longitude)) {
+      prevCoord = { lat: Number(s.latitude), lng: Number(s.longitude) };
+    }
+
+    timeline.push({
+      time: s.recorded_at,
+      title,
+      subtitle: s.customer_name ? `Contact: ${s.customer_name} ${s.customer_phone ? '(' + s.customer_phone + ')' : ''}` : (s.purpose || 'Work checkpoint'),
+      address: s.customer_address || s.destination_name,
+      purpose: s.purpose,
+      lat: s.latitude,
+      lng: s.longitude,
+      hopKm,
+      type,
+    });
+  }
+
+  if (log.check_out_at) {
+    let finalHopKm = 0;
+    if (prevCoord && isValidCoord(log.check_out_lat, log.check_out_lng)) {
+      finalHopKm = Number((haversineMeters(prevCoord.lat, prevCoord.lng, Number(log.check_out_lat), Number(log.check_out_lng)) / 1000).toFixed(1));
+    }
+    timeline.push({
+      time: log.check_out_at,
+      title: 'Shift Completed & Final Clock Out',
+      subtitle: log.work_out_note ? `Notes: ${log.work_out_note}` : 'All office tasks finished',
+      address: log.check_out_address || log.check_in_address,
+      lat: log.check_out_lat,
+      lng: log.check_out_lng,
+      hopKm: finalHopKm,
+      type: 'check_out',
+    });
+  }
+
+  res.json({
+    log: {
+      ...log,
+      distance_km: totalDistanceKm,
+    },
+    stops,
+    totalDistanceKm,
+    timeline,
+  });
 });
 
 function escapeCsv(val) {

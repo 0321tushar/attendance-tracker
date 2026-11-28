@@ -66,3 +66,30 @@ export async function reverseGeocode(lat, lng) {
 
   return `Location near Lat: ${cleanLat}, Lng: ${cleanLng}`;
 }
+
+/**
+ * Calculates total cumulative distance (in KM) traveled along a journey route.
+ */
+export function calculateRouteDistanceKm(checkInLat, checkInLng, stops = [], checkOutLat, checkOutLng) {
+  const points = [];
+  if (isValidCoord(checkInLat, checkInLng)) {
+    points.push({ lat: Number(checkInLat), lng: Number(checkInLng) });
+  }
+  if (Array.isArray(stops)) {
+    for (const s of stops) {
+      if (isValidCoord(s?.latitude, s?.longitude)) {
+        points.push({ lat: Number(s.latitude), lng: Number(s.longitude) });
+      }
+    }
+  }
+  if (isValidCoord(checkOutLat, checkOutLng)) {
+    points.push({ lat: Number(checkOutLat), lng: Number(checkOutLng) });
+  }
+
+  let totalMeters = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const d = haversineMeters(points[i].lat, points[i].lng, points[i + 1].lat, points[i + 1].lng);
+    totalMeters += d;
+  }
+  return Number((totalMeters / 1000).toFixed(1));
+}

@@ -263,12 +263,12 @@ export default function AttendancePage() {
                 <th className="px-4 py-3 font-medium">Employee</th>
                 <th className="px-4 py-3 font-medium">Mode</th>
                 <th className="px-4 py-3 font-medium">Customer Location &amp; Address</th>
-                <th className="px-4 py-3 font-medium">Contact Person</th>
                 <th className="px-4 py-3 font-medium">Clock In</th>
                 <th className="px-4 py-3 font-medium">Clock Out</th>
                 <th className="px-4 py-3 font-medium">Hours</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium text-right">Action</th>
+                <th className="px-4 py-3 font-medium">Distance (KM)</th>
+                <th className="px-4 py-3 font-medium">Daily Status</th>
+                <th className="px-4 py-3 font-medium text-right">Day Journey</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -312,20 +312,6 @@ export default function AttendancePage() {
                         {row.check_in_address || (row.work_mode === 'field' ? `${row.stops_count || 0} stops logged` : 'HQ Check-in')}
                       </p>
                     </td>
-                    <td className="px-4 py-3 text-slate-700">
-                      {row.customer_name ? (
-                        <div>
-                          <p className="font-medium text-slate-900">{row.customer_name}</p>
-                          {row.customer_phone && (
-                            <p className="tabular-nums text-[11px] text-slate-500">
-                              {row.customer_phone}
-                            </p>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-700">
                       {formatTime(row.check_in_at)}
                     </td>
@@ -335,18 +321,34 @@ export default function AttendancePage() {
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-700">
                       {formatDuration(row.work_minutes)}
                     </td>
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums font-semibold text-slate-700">
+                      {row.distance_km > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-xs text-indigo-700 font-mono">
+                          🚗 {row.distance_km} km
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 text-xs font-mono">0.0 km</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3">
-                      <StatusBadge value={row.status} />
+                      <button
+                        type="button"
+                        onClick={() => handleOpenMap(row)}
+                        title="Click to view daily working hours, KM distance & journey timeline"
+                        className="group inline-flex items-center gap-1 cursor-pointer transition hover:scale-105 focus:outline-none"
+                      >
+                        <StatusBadge value={row.status} />
+                      </button>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
                       <button
                         type="button"
                         onClick={() => handleOpenMap(row)}
                         disabled={loadingMapId === row.id}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-indigo-400 hover:bg-indigo-50/50 hover:text-indigo-600 transition shadow-2xs"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-400 hover:bg-indigo-50/50 hover:text-indigo-600 transition shadow-2xs"
                       >
-                        <MapPin className="h-3 w-3 text-indigo-500" />
-                        <span>{loadingMapId === row.id ? 'Loading...' : 'View on Map'}</span>
+                        <MapPin className="h-3.5 w-3.5 text-indigo-500" />
+                        <span>{loadingMapId === row.id ? 'Loading...' : 'Timeline & KM'}</span>
                       </button>
                     </td>
                   </tr>

@@ -1,20 +1,24 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { MapPin, Navigation, Clock, User } from 'lucide-react';
+import { MapPin, Navigation, Clock, User, CheckCircle2, Milestone, ArrowRight, Route } from 'lucide-react';
 import Modal from './Modal';
-import { formatReadableDate, formatTime } from '../lib/format';
+import StatusBadge from './StatusBadge';
+import { formatReadableDate, formatTime, formatDuration } from '../lib/format';
 
 export default function AttendanceMapModal({ record, onClose }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
+  const [activeTab, setActiveTab] = useState('map'); // 'map' | 'timeline'
 
   const hasCoords =
     (record?.check_in_lat && record?.check_in_lng) ||
     (record?.check_out_lat && record?.check_out_lng) ||
     (record?.stops && record.stops.length > 0);
 
+  const totalKm = Number(record?.totalDistanceKm || record?.distance_km || 0).toFixed(1);
+
   useEffect(() => {
-    if (!record || !mapContainerRef.current || mapInstanceRef.current) return;
+    if (!record || activeTab !== 'map' || !mapContainerRef.current || mapInstanceRef.current) return;
 
     const inLat = record.check_in_lat ? Number(record.check_in_lat) : null;
     const inLng = record.check_in_lng ? Number(record.check_in_lng) : null;
@@ -51,25 +55,26 @@ export default function AttendanceMapModal({ record, onClose }) {
 
       inMarker.bindPopup(`
         <div style="font-family: sans-serif; font-size: 12px; line-height: 1.4;">
-          <strong style="color: #065F46;">Punch-In Location</strong><br/>
+          <strong style="color: #065F46;">Shift Started (Office 1)</strong><br/>
           <strong>Time:</strong> ${record.check_in_at ? formatTime(record.check_in_at) : 'N/A'}<br/>
-          <strong>Address:</strong> ${record.check_in_address || 'GPS Coordinates'}<br/>
+          <strong>Address:</strong> ${record.check_in_address || 'GPS Location'}<br/>
           <small style="color: #64748B;">Lat: ${inLat.toFixed(5)}, Lng: ${inLng.toFixed(5)}</small>
         </div>
       `);
       latLngs.push([inLat, inLng]);
     }
 
-    // 2. Field Stops Markers (Blue)
+    // 2. Field / Office Stops Markers (Blue)
     if (record.stops && record.stops.length > 0) {
       record.stops.forEach((stop, idx) => {
         const sLat = Number(stop.latitude);
         const sLng = Number(stop.longitude);
         if (Number.isFinite(sLat) && Number.isFinite(sLng)) {
+          const isCompleted = stop.visit_type === 'completed';
           const stopMarker = L.circleMarker([sLat, sLng], {
-            radius: 7,
-            fillColor: '#3B82F6',
-            color: '#1E40AF',
+            radius: 8,
+            fillColor: isCompleted ? '#F59E0B' : '#3B82F6',
+            color: isCompleted ? '#B45309' : '#1E40AF',
             weight: 2,
             opacity: 1,
             fillOpacity: 0.85,
@@ -77,9 +82,12 @@ export default function AttendanceMapModal({ record, onClose }) {
 
           stopMarker.bindPopup(`
             <div style="font-family: sans-serif; font-size: 12px; line-height: 1.4;">
-              <strong style="color: #1E40AF;">Stop #${idx + 1}: ${stop.destination_name}</strong><br/>
-              <strong>Purpose:</strong> ${stop.purpose || 'Field check'}<br/>
+              <strong style="color: ${isCompleted ? '#B45309' : '#1E40AF'};">
+                ${isCompleted ? '✓ Office Work Completed' : `Stop #${idx + 1}`}: ${stop.destination_name}
+              </strong><br/>
               <strong>Time:</strong> ${formatTime(stop.recorded_at)}<br/>
+              ${stop.customer_name ? `<strong>Contact:</strong> ${stop.customer_name}<br/>` : ''}
+              ${stop.purpose ? `<strong>Purpose:</strong> ${stop.purpose}<br/>` : ''}
               <small style="color: #64748B;">Lat: ${sLat.toFixed(5)}, Lng: ${sLng.toFixed(5)}</small>
             </div>
           `);
@@ -101,7 +109,7 @@ export default function AttendanceMapModal({ record, onClose }) {
 
       outMarker.bindPopup(`
         <div style="font-family: sans-serif; font-size: 12px; line-height: 1.4;">
-          <strong style="color: #991B1B;">Punch-Out Location</strong><br/>
+          <strong style="color: #991B1B;">Final Clock-Out</strong><br/>
           <strong>Time:</strong> ${record.check_out_at ? formatTime(record.check_out_at) : 'N/A'}<br/>
           <strong>Address:</strong> ${record.check_out_address || 'GPS Coordinates'}<br/>
           <small style="color: #64748B;">Lat: ${outLat.toFixed(5)}, Lng: ${outLng.toFixed(5)}</small>
@@ -114,12 +122,11 @@ export default function AttendanceMapModal({ record, onClose }) {
     if (latLngs.length > 1) {
       L.polyline(latLngs, {
         color: '#6366F1',
-        weight: 3,
+        weight: 3.5,
         dashArray: '6, 6',
       }).addTo(layerGroup);
     }
 
-    // Fit map bounds
     if (latLngs.length > 0) {
       const bounds = L.latLngBounds(latLngs);
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
@@ -131,7 +138,7 @@ export default function AttendanceMapModal({ record, onClose }) {
       map.remove();
       mapInstanceRef.current = null;
     };
-  }, [record]);
+  }, [record, activeTab]);
 
   if (!record) return null;
 
@@ -139,66 +146,171 @@ export default function AttendanceMapModal({ record, onClose }) {
     <Modal
       open={Boolean(record)}
       onClose={onClose}
-      title={`Live Attendance Map: ${record.user_name || 'Staff'}`}
+      title={`Day Journey & Timeline: ${record.user_name || 'Staff'}`}
       description={`${formatReadableDate(record.work_date)} · ${record.department || 'Field Services'}`}
       maxWidth="max-w-3xl"
     >
       <div className="space-y-4">
-        {/* Info Strip */}
-        <div className="grid grid-cols-1 gap-2 rounded-lg bg-slate-50 p-3 text-xs sm:grid-cols-2">
-          <div>
-            <span className="font-semibold text-emerald-700">● Punch-In: </span>
-            <span className="text-slate-800">{record.check_in_at ? formatTime(record.check_in_at) : '—'}</span>
-            <p className="mt-0.5 truncate text-[11px] text-slate-500" title={record.check_in_address}>
-              {record.check_in_address || 'No GPS recorded'}
+        {/* 3 Key Metric Cards */}
+        <div className="grid grid-cols-3 gap-2.5">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <div className="flex items-center gap-1.5 text-slate-500 text-[11px] font-medium">
+              <Clock className="h-3.5 w-3.5 text-indigo-500" />
+              <span>Working Hours</span>
+            </div>
+            <p className="mt-1 text-base font-bold text-slate-900">
+              {formatDuration(record.work_minutes)}
+            </p>
+            <p className="text-[10px] text-slate-400">
+              {record.check_in_at ? formatTime(record.check_in_at) : '—'} – {record.check_out_at ? formatTime(record.check_out_at) : 'In Progress'}
             </p>
           </div>
-          <div>
-            <span className="font-semibold text-rose-700">● Punch-Out: </span>
-            <span className="text-slate-800">{record.check_out_at ? formatTime(record.check_out_at) : 'Active / Pending'}</span>
-            <p className="mt-0.5 truncate text-[11px] text-slate-500" title={record.check_out_address}>
-              {record.check_out_address || (record.check_out_at ? 'Recorded' : 'Shift still in progress')}
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <div className="flex items-center gap-1.5 text-slate-500 text-[11px] font-medium">
+              <Route className="h-3.5 w-3.5 text-emerald-500" />
+              <span>Distance Traveled</span>
+            </div>
+            <p className="mt-1 text-base font-bold text-slate-900">
+              {totalKm} <span className="text-xs font-normal text-slate-500">km</span>
+            </p>
+            <p className="text-[10px] text-slate-400">
+              GPS Haversine route
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500 text-[11px] font-medium">Day Status</span>
+              <StatusBadge value={record.status} />
+            </div>
+            <p className="mt-1 text-base font-bold text-slate-900">
+              {(record.stops?.length || 0) + (record.check_in_at ? 1 : 0)} <span className="text-xs font-normal text-slate-500">Offices/Stops</span>
+            </p>
+            <p className="text-[10px] text-slate-400 truncate">
+              {record.work_mode === 'field' ? 'Field Duty' : 'Office Mode'}
             </p>
           </div>
         </div>
 
-        {record.work_out_note && (
-          <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs text-slate-700">
-            <strong>Notes:</strong> {record.work_out_note}
+        {/* View Toggle Tabs */}
+        <div className="flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setActiveTab('map')}
+            className={`flex-1 rounded-md py-1.5 transition ${
+              activeTab === 'map' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            🗺️ Interactive Route Map
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('timeline')}
+            className={`flex-1 rounded-md py-1.5 transition ${
+              activeTab === 'timeline' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            📋 Complete Step-by-Step Timeline ({record.timeline?.length || (record.stops?.length || 0) + 1} Events)
+          </button>
+        </div>
+
+        {/* Tab 1: Map View */}
+        {activeTab === 'map' && (
+          <div>
+            {hasCoords ? (
+              <div
+                ref={mapContainerRef}
+                className="h-[360px] w-full rounded-xl border border-slate-200 shadow-inner"
+              />
+            ) : (
+              <div className="flex h-56 flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-400">
+                <MapPin className="mb-2 h-8 w-8 text-slate-300" />
+                <p>No GPS coordinates were captured for this shift.</p>
+              </div>
+            )}
+
+            {/* Map Legend */}
+            <div className="mt-3 flex flex-wrap items-center justify-between text-[11px] text-slate-500">
+              <div className="flex items-center gap-4">
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500"></span> 1st Office / Punch In
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-blue-500"></span> 2nd+ Office Work
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-amber-500"></span> Office Work Ended
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-rose-500"></span> Day Clock Out
+                </span>
+              </div>
+            </div>
           </div>
         )}
 
-        {/* Leaflet Map Canvas */}
-        {hasCoords ? (
-          <div
-            ref={mapContainerRef}
-            className="h-[380px] w-full rounded-xl border border-slate-200 shadow-inner"
-          />
-        ) : (
-          <div className="flex h-56 flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-400">
-            <MapPin className="mb-2 h-8 w-8 text-slate-300" />
-            <p>No GPS coordinates were captured for this shift.</p>
+        {/* Tab 2: Structured Timeline View */}
+        {activeTab === 'timeline' && (
+          <div className="max-h-[380px] overflow-y-auto space-y-3 pr-1">
+            {record.timeline && record.timeline.length > 0 ? (
+              record.timeline.map((item, idx) => (
+                <div key={idx} className="relative flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
+                  <div className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                    item.type === 'check_in' ? 'bg-emerald-100 text-emerald-800' :
+                    item.type === 'completed' ? 'bg-amber-100 text-amber-800' :
+                    item.type === 'check_out' ? 'bg-rose-100 text-rose-800' :
+                    'bg-blue-100 text-blue-800'
+                  }`}>
+                    {idx + 1}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-slate-900">{item.title}</p>
+                      <span className="text-[11px] font-mono text-slate-500">{formatTime(item.time)}</span>
+                    </div>
+                    {item.subtitle && <p className="mt-0.5 text-xs text-slate-600">{item.subtitle}</p>}
+                    <p className="mt-1 text-[11px] text-slate-400 truncate">{item.address}</p>
+                    {item.hopKm > 0 && (
+                      <span className="mt-1.5 inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                        🚗 Traveled: +{item.hopKm} km
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="space-y-2">
+                <div className="rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="flex justify-between text-xs">
+                    <span className="font-bold text-emerald-700">1. Shift Started</span>
+                    <span className="font-mono text-slate-500">{formatTime(record.check_in_at)}</span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">{record.planned_destination || record.check_in_address}</p>
+                </div>
+                {record.stops?.map((s, i) => (
+                  <div key={i} className="rounded-xl border border-slate-200 bg-white p-3">
+                    <div className="flex justify-between text-xs">
+                      <span className="font-bold text-blue-700">{i + 2}. {s.destination_name}</span>
+                      <span className="font-mono text-slate-500">{formatTime(s.recorded_at)}</span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600">{s.purpose || s.customer_name || 'Office work logged'}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Legend */}
-        <div className="flex flex-wrap items-center justify-between border-t border-slate-100 pt-3 text-[11px] text-slate-500">
-          <div className="flex items-center gap-4">
-            <span className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500"></span> Punch In
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-blue-500"></span> Field Stop
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-500"></span> Punch Out
-            </span>
-          </div>
-
+        {/* Footer */}
+        <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+          <p className="text-[11px] text-slate-400">
+            Total Distance: <strong className="text-slate-700">{totalKm} km</strong> &bull; Total Time: <strong className="text-slate-700">{formatDuration(record.work_minutes)}</strong>
+          </p>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg bg-slate-900 px-3.5 py-1.5 font-medium text-white hover:bg-slate-800"
+            className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 transition"
           >
             Close
           </button>
