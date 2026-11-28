@@ -21,6 +21,48 @@ export function isValidCoord(lat, lng) {
     Number.isFinite(Number(lat)) &&
     Number.isFinite(Number(lng)) &&
     Math.abs(Number(lat)) <= 90 &&
-    Math.abs(Number(lng)) <= 180
+    Math.abs(Number(lng)) <= 180 &&
+    (Number(lat) !== 0 || Number(lng) !== 0)
   );
+}
+
+/**
+ * Reverse Geocode Latitude & Longitude using OpenStreetMap Nominatim API
+ * Returns human-readable street/area address with graceful fallback.
+ */
+export async function reverseGeocode(lat, lng) {
+  if (!isValidCoord(lat, lng)) {
+    return 'Unknown Location';
+  }
+
+  const cleanLat = Number(lat).toFixed(6);
+  const cleanLng = Number(lng).toFixed(6);
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${cleanLat}&lon=${cleanLng}&zoom=18&addressdetails=1`;
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4000); // 4 second timeout
+
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'FieldAttendanceTracker/1.0 (support@trackdesk.demo)',
+        'Accept': 'application/json',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    });
+    clearTimeout(timeoutId);
+
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.display_name) {
+        return data.display_name;
+      }
+    }
+  } catch (err) {
+    // Graceful fallback to formatted coordinates if Nominatim is rate-limited or offline
+    console.warn(`[reverseGeocode] Nominatim reverse geocode fallback for (${cleanLat}, ${cleanLng}):`, err.message);
+  }
+
+  return `Location near Lat: ${cleanLat}, Lng: ${cleanLng}`;
 }

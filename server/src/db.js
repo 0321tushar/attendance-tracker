@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const defaultDbPath = path.resolve(__dirname, '../data/trackdesk.db');
@@ -11,7 +11,29 @@ const dbPath = process.env.DB_PATH
 
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
-export const db = new Database(dbPath);
+export const db = new DatabaseSync(dbPath);
+
+// Compatibility helpers for better-sqlite3 API
+db.pragma = (sql) => {
+  try {
+    db.exec(`PRAGMA ${sql};`);
+  } catch (_) {}
+};
+
+db.transaction = (fn) => {
+  return (...args) => {
+    db.exec('BEGIN');
+    try {
+      const result = fn(...args);
+      db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  };
+};
+
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 

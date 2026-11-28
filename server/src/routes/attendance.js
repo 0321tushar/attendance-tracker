@@ -7,7 +7,7 @@ import {
   determineCheckInStatus,
   formatLocalDate,
 } from '../utils/date.js';
-import { haversineMeters, isValidCoord } from '../utils/geo.js';
+import { haversineMeters, isValidCoord, reverseGeocode } from '../utils/geo.js';
 
 const router = express.Router();
 
@@ -31,7 +31,13 @@ router.get('/today', authenticate, (req, res) => {
   });
 });
 
-router.post('/check-in', authenticate, (req, res) => {
+router.get('/reverse-geocode', authenticate, async (req, res) => {
+  const { lat, lng } = req.query;
+  const address = await reverseGeocode(lat, lng);
+  res.json({ address });
+});
+
+router.post('/check-in', authenticate, async (req, res) => {
   const {
     workMode = req.user.work_type === 'field' ? 'field' : 'office',
     plannedDestination,
@@ -44,8 +50,14 @@ router.post('/check-in', authenticate, (req, res) => {
     return res.status(400).json({ error: 'Work mode must be office or field' });
   }
 
-  if (workMode === 'field' && !String(plannedDestination || '').trim()) {
-    return res.status(400).json({ error: 'Please specify where you are going for field duty' });
+  const isFieldDuty = workMode === 'field' || req.user.work_type === 'field';
+  const hasCoords = isValidCoord(latitude, longitude);
+
+  // STRICT GEOLOCATION: Mandatory for field duty
+  if (isFieldDuty && !hasCoords) {
+    return res.status(400).json({
+      error: 'Live GPS location is strictly mandatory to check in for field duty. Please turn ON device GPS and grant browser permissions.',
+    });
   }
 
   const todayStr = formatLocalDate(new Date());
@@ -62,7 +74,6 @@ router.post('/check-in', authenticate, (req, res) => {
   const nowIso = now.toISOString();
   const status = determineCheckInStatus(now, settings.shift_start, settings.grace_minutes);
 
-  const hasCoords = isValidCoord(latitude, longitude);
   const latNum = hasCoords ? Number(latitude) : null;
   const lngNum = hasCoords ? Number(longitude) : null;
 
@@ -79,15 +90,26 @@ router.post('/check-in', authenticate, (req, res) => {
     }
   }
 
-  const resolvedAddress =
-    String(address || '').trim() ||
-    (workMode === 'office'
-      ? settings.office_name || 'Main Office'
-      : String(plannedDestination).trim());
+  // Automatic Reverse Geocoding with OpenStreetMap Nominatim
+  let resolvedAddress = String(address || '').trim();
+  if (!resolvedAddress && hasCoords) {
+    try {
+      resolvedAddress = await reverseGeocode(latNum, lngNum);
+    } catch (_) {
+      resolvedAddress = `GPS: ${latNum.toFixed(5)}, ${lngNum.toFixed(5)}`;
+    }
+  }
+
+  if (!resolvedAddress) {
+    resolvedAddress =
+      workMode === 'office'
+        ? settings.office_name || 'Main Office'
+        : String(plannedDestination || 'Field Assignment').trim();
+  }
 
   const resolvedDestination =
     workMode === 'field'
-      ? String(plannedDestination).trim()
+      ? String(plannedDestination || resolvedAddress).trim()
       : settings.office_name || 'Main Office';
 
   const insertShift = db.transaction(() => {
@@ -143,7 +165,7 @@ router.post('/check-in', authenticate, (req, res) => {
   res.status(201).json({ log: created, stops });
 });
 
-router.post('/check-out', authenticate, (req, res) => {
+router.post('/check-out', authenticate, async (req, res) => {
   const { latitude, longitude, address, workOutNote } = req.body || {};
   const todayStr = formatLocalDate(new Date());
 
@@ -159,13 +181,34 @@ router.post('/check-out', authenticate, (req, res) => {
     return res.status(409).json({ error: 'You have already clocked out for today' });
   }
 
+  const isFieldDuty = existing.work_mode === 'field' || req.user.work_type === 'field';
+  const hasCoords = isValidCoord(latitude, longitude);
+
+  // STRICT GEOLOCATION: Mandatory for field duty clock-out
+  if (isFieldDuty && !hasCoords) {
+    return res.status(400).json({
+      error: 'Live GPS location is strictly mandatory to clock out from field duty. Please turn ON location.',
+    });
+  }
+
   const nowIso = new Date().toISOString();
   const workMinutes = calculateWorkMinutes(existing.check_in_at, nowIso);
-  const hasCoords = isValidCoord(latitude, longitude);
   const latNum = hasCoords ? Number(latitude) : null;
   const lngNum = hasCoords ? Number(longitude) : null;
-  const resolvedAddress =
-    String(address || '').trim() || existing.planned_destination || existing.check_in_address;
+
+  // Reverse geocode punch-out location
+  let resolvedAddress = String(address || '').trim();
+  if (!resolvedAddress && hasCoords) {
+    try {
+      resolvedAddress = await reverseGeocode(latNum, lngNum);
+    } catch (_) {
+      resolvedAddress = `GPS: ${latNum.toFixed(5)}, ${lngNum.toFixed(5)}`;
+    }
+  }
+
+  if (!resolvedAddress) {
+    resolvedAddress = existing.planned_destination || existing.check_in_address || 'Field Shift End';
+  }
 
   const endShift = db.transaction(() => {
     db.prepare(`
@@ -220,6 +263,7 @@ function buildLogFilters(req) {
     workMode = 'all',
     status = 'all',
     department = 'all',
+    userId = 'all',
     search = '',
   } = req.query;
 
@@ -229,6 +273,9 @@ function buildLogFilters(req) {
   if (req.user.role === 'employee') {
     where.push('a.user_id = ?');
     params.push(req.user.id);
+  } else if (userId && userId !== 'all') {
+    where.push('a.user_id = ?');
+    params.push(Number(userId));
   } else if (req.user.role === 'manager') {
     where.push('u.department = ?');
     params.push(req.user.department);
@@ -278,6 +325,38 @@ router.get('/', authenticate, (req, res) => {
     .all(...params);
 
   res.json({ logs });
+});
+
+router.get('/:id/detail', authenticate, (req, res) => {
+  const log = db
+    .prepare(`
+      SELECT
+        a.*,
+        u.name AS user_name,
+        u.employee_code,
+        u.phone,
+        u.department,
+        u.job_title
+      FROM attendance_logs a
+      JOIN users u ON u.id = a.user_id
+      WHERE a.id = ?
+    `)
+    .get(req.params.id);
+
+  if (!log) {
+    return res.status(404).json({ error: 'Record not found' });
+  }
+
+  // Security check: employees can only view their own records
+  if (req.user.role === 'employee' && log.user_id !== req.user.id) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
+
+  const stops = db
+    .prepare('SELECT * FROM field_locations WHERE attendance_id = ? ORDER BY recorded_at ASC, id ASC')
+    .all(log.id);
+
+  res.json({ log, stops });
 });
 
 function escapeCsv(val) {

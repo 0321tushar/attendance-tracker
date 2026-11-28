@@ -1,27 +1,95 @@
-# TrackDesk — Field & Office Staff Attendance Tracker
+# TrackDesk Pro — Field Employee Attendance & GPS Tracking Web System
 
-A client-ready workforce attendance tracker built with **React, Vite, Tailwind CSS, Leaflet (OpenStreetMap), Express, and SQLite**. Supports both **office check-ins** (with headquarters geofence verification) and **field staff tracking** (planned destinations, live GPS checkpoints, daily route trails, and end-of-shift clock-out + logout).
+A full-stack, mobile-friendly workforce attendance and live GPS tracking web system built with **React (Vite + Tailwind CSS + Leaflet.js)** and **Node.js Express**.
 
-## Core Capabilities
+---
 
-- **Role-Based Access Control (JWT):**
-  - **Admin:** Live map across all staff, full attendance logs & CSV/PDF reports, staff directory CRUD, and headquarters geofence/shift policy settings.
-  - **Manager:** Live map and field route tracking for their department, attendance logs, and team roster view.
-  - **Employee (Office / Field):** Clock in (`In Office` or `On Field`), enter planned destination, log field stops/locations throughout the day, and **Clock Out** or **Clock Out & Logout** when work is over.
-- **Live Field & Office Map:** Interactive OpenStreetMap view showing HQ geofence perimeter, active field vs. office markers, and numbered route polylines (`1 -> 2 -> 3`) for field visits.
+## 🎯 Core Features & Requirements Implemented
 
-## Run Locally
+1. **Mandatory Geolocation on Login & Punch-In (High Accuracy)**:
+   - When a field support employee logs in or clicks "Punch In / Clock In", high-accuracy HTML5 Geolocation (`enableHighAccuracy: true`, `maximumAge: 0`) is triggered.
+   - Shows active loading state: *"Detecting GPS Location (High Accuracy)..."*.
+   - **Strict Blocking**: If GPS permission is denied or location services are turned off, the login/punch-in is strictly blocked with a clear, actionable error message.
+   - Single request payload: Credentials + Latitude + Longitude + Device User-Agent sent together to the backend.
+   - Office / Admin login mode allows desk login while still tracking GPS if available.
+   - **Insecure HTTP Detection**: Displays an informative warning on mobile devices if the site is served over insecure HTTP, explaining why mobile browsers restrict geolocation APIs.
 
+2. **Automated Reverse Geocoding (Address Resolution)**:
+   - Automatically converts latitude and longitude into human-readable street/area addresses via the **OpenStreetMap Nominatim API**.
+   - Handles network timeouts and rate-limiting gracefully with coordinate fallbacks.
+   - Stores resolved street addresses directly in the attendance records.
+
+3. **Employee Dashboard**:
+   - Real-time digital clock and shift status indicator (*Not Started*, *Active Field Shift*, *Completed*).
+   - Instant GPS Punch-In & Punch-Out with site visit notes.
+   - Today's attendance summary with timestamp, coordinates, and resolved street address.
+   - Interactive Leaflet.js map preview with pins and route markers.
+   - Complete 30-day attendance history.
+
+4. **Admin Dashboard & Attendance Reports**:
+   - Filter logs by **Date Range (From / To)**, **Employee**, **Work Mode (Field / Office)**, and **Status**.
+   - **"View on Map"** modal on every attendance record: Opens an interactive Leaflet.js popup showing the employee's exact punch-in location (Green pin), field stops (Blue pins), and punch-out location (Red pin) connected with route polylines.
+   - Export filtered attendance logs to **CSV / Excel** with UTF-8 BOM encoding.
+   - Printable / PDF-ready view.
+
+5. **Security & Edge Cases**:
+   - Secure password hashing with bcrypt.
+   - Prevention of duplicate punch-ins on the same day without clocking out first.
+   - Responsive mobile-first layout designed for field smartphone browsers.
+   - `schema.sql` included for MySQL deployments alongside the zero-config SQLite backend.
+
+---
+
+## 🚀 Running the Project Locally
+
+### 1. Prerequisites
+- **Node.js** (v18 or higher recommended)
+- **npm**
+
+### 2. Install Dependencies
+In the project root, run:
 ```bash
 npm run install:all
+```
+*(This installs dependencies for both `server` and `client`)*
+
+### 3. Start Development Servers
+```bash
 npm run dev
 ```
+- **Web App (Vite React):** [http://localhost:5173](http://localhost:5173)
+- **API Server (Express):** [http://localhost:4000](http://localhost:4000)
 
-- Web App: `http://localhost:5173`
-- API Server: `http://localhost:4000`
+---
 
-### Demo Accounts (`Password123!`)
-- **Admin:** `admin@meridian.demo`
-- **Manager:** `manager@meridian.demo`
-- **Field Staff:** `field@meridian.demo`
-- **Office Staff:** `office@meridian.demo`
+## 📱 Testing on Mobile Devices (HTTPS / Localhost Note)
+
+Modern mobile browsers (Chrome on Android, Safari on iOS) **strictly restrict** the HTML5 Geolocation API (`navigator.geolocation`) to secure origins:
+- `https://...` (Valid SSL certificate)
+- `http://localhost` or `http://127.0.0.1`
+
+### How to test on your phone:
+1. **Via USB Port Forwarding (Chrome DevTools):**
+   - Connect phone via USB cable and enable USB Debugging.
+   - In desktop Chrome, open `chrome://inspect/#devices`.
+   - Forward phone port `5173` to `localhost:5173`.
+   - On phone browser, open `http://localhost:5173` (treated as secure origin by Android).
+
+2. **Via Cloudflare Tunnel / Ngrok (Recommended for Field Staff):**
+   ```bash
+   npx cloudflare/cloudflared tunnel --url http://localhost:5173
+   # OR
+   npx ngrok http 5173
+   ```
+   Open the generated `https://xxxx.trycloudflare.com` URL on any mobile browser.
+
+---
+
+## 👥 Demo Accounts (Password: `Password123!`)
+
+| Role | Name | Email | GPS Policy |
+| :--- | :--- | :--- | :--- |
+| **Field Support** | Rohan Kapoor | `field@meridian.demo` | **Strict GPS Mandatory** (Blocks without GPS) |
+| **Site Technician** | Ananya Verma | `office@meridian.demo` | Office / Field Staff |
+| **Manager** | Priya Nair | `manager@meridian.demo` | Field Services Team View |
+| **Admin Director** | Aarav Mehta | `admin@meridian.demo` | All Access & Admin Map Modal |

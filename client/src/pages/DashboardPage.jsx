@@ -96,21 +96,49 @@ export default function DashboardPage() {
     }
     setLocating(true);
     setFeedback(null);
-    navigator.geolocation.getCurrentPosition(
+
+    let bestPos = null;
+    let watchId = null;
+
+    const finish = () => {
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+      setLocating(false);
+      if (bestPos) {
+        onCaptured(bestPos);
+      } else {
+        setFeedback({ type: 'error', text: 'GPS location request timed out.' });
+      }
+    };
+
+    const timer = setTimeout(finish, 5000);
+
+    watchId = navigator.geolocation.watchPosition(
       (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(5));
-        const lng = Number(pos.coords.longitude.toFixed(5));
-        onCaptured({ lat, lng, accuracyM: Math.round(pos.coords.accuracy) });
-        setLocating(false);
+        const acc = Math.round(pos.coords.accuracy || 9999);
+        if (!bestPos || acc < bestPos.accuracyM) {
+          bestPos = {
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+            accuracyM: acc,
+          };
+        }
+        if (acc <= 20) {
+          clearTimeout(timer);
+          finish();
+        }
       },
       (err) => {
-        setLocating(false);
-        setFeedback({
-          type: 'error',
-          text: `${err.message || 'Location permission denied'}. You can also select a test location below.`,
-        });
+        if (!bestPos) {
+          clearTimeout(timer);
+          if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+          setLocating(false);
+          setFeedback({
+            type: 'error',
+            text: `${err.message || 'Location permission denied'}. Turn on device location service.`,
+          });
+        }
       },
-      { enableHighAccuracy: true, timeout: 8000 }
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
     );
   };
 
@@ -118,15 +146,49 @@ export default function DashboardPage() {
     e.preventDefault();
     setFeedback(null);
     setSubmitting(true);
+
+    let activeCoords = coords;
+
+    // Strict GPS Enforcement for Field Mode:
+    if (workMode === 'field' && !activeCoords?.lat) {
+      setFeedback({ type: 'info', text: 'Detecting live GPS location...' });
+      try {
+        const captured = await new Promise((resolve, reject) => {
+          if (!navigator.geolocation) return reject(new Error('HTML5 Geolocation is not supported.'));
+          navigator.geolocation.getCurrentPosition(
+            (pos) => resolve({
+              lat: Number(pos.coords.latitude.toFixed(5)),
+              lng: Number(pos.coords.longitude.toFixed(5)),
+              label: 'Live GPS',
+            }),
+            (err) => {
+              let msg = 'Failed to acquire GPS location.';
+              if (err.code === err.PERMISSION_DENIED) msg = 'Location permission was denied. Please allow GPS to start shift.';
+              else if (err.code === err.POSITION_UNAVAILABLE) msg = 'Device GPS is turned OFF. Turn on location services.';
+              else if (err.code === err.TIMEOUT) msg = 'GPS request timed out.';
+              reject(new Error(msg));
+            },
+            { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+          );
+        });
+        activeCoords = captured;
+        setCoords(captured);
+      } catch (gpsErr) {
+        setFeedback({ type: 'error', text: `GPS Mandatory: ${gpsErr.message}` });
+        setSubmitting(false);
+        return;
+      }
+    }
+
     try {
       await apiFetch('/attendance/check-in', {
         method: 'POST',
         body: JSON.stringify({
           workMode,
           plannedDestination: workMode === 'field' ? plannedDestination : settings?.office_name,
-          latitude: coords?.lat,
-          longitude: coords?.lng,
-          address: coords?.label || (workMode === 'field' ? plannedDestination : settings?.office_name),
+          latitude: activeCoords?.lat,
+          longitude: activeCoords?.lng,
+          address: activeCoords?.label || (workMode === 'field' ? plannedDestination : settings?.office_name),
         }),
       });
       setFeedback({ type: 'success', text: 'Shift started. Have a productive day.' });
@@ -174,13 +236,39 @@ export default function DashboardPage() {
     e.preventDefault();
     setFeedback(null);
     setSubmitting(true);
+
+    let activeCoords = coords;
+
+    // Strict GPS Enforcement for Field Clock-Out
+    if (todayLog?.work_mode === 'field' && !activeCoords?.lat) {
+      try {
+        const captured = await new Promise((resolve, reject) => {
+          if (!navigator.geolocation) return reject(new Error('HTML5 Geolocation is not supported.'));
+          navigator.geolocation.getCurrentPosition(
+            (pos) => resolve({
+              lat: Number(pos.coords.latitude.toFixed(5)),
+              lng: Number(pos.coords.longitude.toFixed(5)),
+              label: 'Live GPS',
+            }),
+            (err) => reject(new Error(err.message || 'GPS permission denied')),
+            { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+          );
+        });
+        activeCoords = captured;
+      } catch (gpsErr) {
+        setFeedback({ type: 'error', text: `GPS Mandatory to Clock Out: ${gpsErr.message}` });
+        setSubmitting(false);
+        return;
+      }
+    }
+
     try {
       await apiFetch('/attendance/check-out', {
         method: 'POST',
         body: JSON.stringify({
-          latitude: coords?.lat,
-          longitude: coords?.lng,
-          address: coords?.label,
+          latitude: activeCoords?.lat,
+          longitude: activeCoords?.lng,
+          address: activeCoords?.label,
           workOutNote,
         }),
       });

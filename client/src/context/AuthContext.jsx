@@ -40,15 +40,15 @@ export function AuthProvider({ children }) {
     refreshMe();
   }, [refreshMe]);
 
-  const login = async (email, password) => {
+  const login = async (email, password, extra = {}) => {
     const data = await apiFetch('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, ...extra }),
     });
     setToken(data.token);
     setUser(data.user);
     if (data.settings) setSettings(data.settings);
-    return data.user;
+    return data;
   };
 
   const logout = async () => {
