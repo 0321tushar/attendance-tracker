@@ -13,7 +13,7 @@ export function seedDatabase({ force = false } = {}) {
   }
   initSchema();
 
-  const existing = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
+  const existing = db.prepare('SELECT COUNT(*) AS count FROM attendance_logs').get().count;
   if (existing > 0 && !force) {
     return false;
   }
@@ -134,8 +134,13 @@ export function seedDatabase({ force = false } = {}) {
 
     const userIds = [];
     for (const s of staff) {
-      const res = insertUser.run({ ...s, password_hash: passwordHash });
-      userIds.push({ id: res.lastInsertRowid, ...s });
+      let existingUser = db.prepare('SELECT id FROM users WHERE lower(email) = lower(?)').get(s.email);
+      if (!existingUser) {
+        const res = insertUser.run({ ...s, password_hash: passwordHash });
+        userIds.push({ id: res.lastInsertRowid, ...s });
+      } else {
+        userIds.push({ id: existingUser.id, ...s });
+      }
     }
 
     const todayStr = formatLocalDate(new Date());
