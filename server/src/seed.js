@@ -53,6 +53,16 @@ export function seedDatabase({ force = false } = {}) {
       {
         employee_code: 'EMP-003',
         name: 'Rohan Kapoor',
+        email: 'field@meridian.demo',
+        role: 'employee',
+        work_type: 'field',
+        department: 'Field Services',
+        job_title: 'Field Service Engineer',
+        phone: '+91 98110 21403',
+      },
+      {
+        employee_code: 'EMP-003B',
+        name: 'Rohan Kapoor (Staff)',
         email: 'employee@meridian.demo',
         role: 'employee',
         work_type: 'field',

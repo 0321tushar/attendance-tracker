@@ -1,7 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import bcrypt from 'bcryptjs';
 import { DatabaseSync } from 'node:sqlite';
+
+const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
+if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 5)) {
+  console.warn(
+    `\n⚠️ TrackDesk warning: Node.js ${process.version} detected. Node.js v22.5.0+ is recommended for the built-in SQLite engine (node:sqlite).\n`
+  );
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const defaultDbPath = path.resolve(__dirname, '../data/trackdesk.db');
@@ -123,6 +131,77 @@ export function initSchema() {
   ensureColumn('field_locations', 'customer_name', 'TEXT');
   ensureColumn('field_locations', 'customer_phone', 'TEXT');
   ensureColumn('field_locations', 'customer_address', 'TEXT');
+
+  ensureDefaultUsers();
+}
+
+export function ensureDefaultUsers() {
+  const users = [
+    {
+      code: 'EMP-001',
+      name: 'Aarav Mehta',
+      email: 'admin@meridian.demo',
+      role: 'admin',
+      workType: 'office',
+      dept: 'Operations',
+      title: 'Operations Director',
+      phone: '+91 98110 21401',
+    },
+    {
+      code: 'EMP-002',
+      name: 'Priya Nair',
+      email: 'priya@meridian.demo',
+      role: 'employee',
+      workType: 'hybrid',
+      dept: 'Field Services',
+      title: 'Field Operations Lead',
+      phone: '+91 98110 21402',
+    },
+    {
+      code: 'EMP-FIELD',
+      name: 'Rohan Kapoor',
+      email: 'field@meridian.demo',
+      role: 'employee',
+      workType: 'field',
+      dept: 'Field Services',
+      title: 'Field Service Engineer',
+      phone: '+91 98110 21403',
+    },
+    {
+      code: 'EMP-003',
+      name: 'Rohan Kapoor',
+      email: 'employee@meridian.demo',
+      role: 'employee',
+      workType: 'field',
+      dept: 'Field Services',
+      title: 'Field Service Engineer',
+      phone: '+91 98110 21403',
+    },
+    {
+      code: 'EMP-005',
+      name: 'Ananya Verma',
+      email: 'office@meridian.demo',
+      role: 'employee',
+      workType: 'office',
+      dept: 'Operations',
+      title: 'Dispatch Coordinator',
+      phone: '+91 98110 21404',
+    },
+  ];
+
+  const defaultHash = bcrypt.hashSync('Password123!', 10);
+
+  for (const u of users) {
+    const existing = db.prepare('SELECT id FROM users WHERE lower(email) = lower(?)').get(u.email);
+    if (!existing) {
+      try {
+        db.prepare(`
+          INSERT INTO users (employee_code, name, email, password_hash, role, work_type, department, job_title, phone, status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+        `).run(u.code, u.name, u.email, defaultHash, u.role, u.workType, u.dept, u.title, u.phone);
+      } catch (_) {}
+    }
+  }
 }
 
 export function getSettingsMap() {

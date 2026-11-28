@@ -41,7 +41,7 @@ Supports both **office check-ins** (with headquarters geofence verification) and
 ## 🚀 Running the Project Locally
 
 ### 1. Prerequisites
-- **Node.js** (v18 or higher recommended)
+- **Node.js** (v22.5.0 or higher, e.g. Node 22 LTS or Node 26 — required for zero-config built-in `node:sqlite`)
 - **npm**
 
 ### 2. Install Dependencies
@@ -49,6 +49,7 @@ In the project root, run:
 ```bash
 npm run install:all
 ```
+*(Or simply `npm install` — the automated postinstall script will install dependencies for both client and server).*
 
 ### 3. Start Development Servers
 ```bash
@@ -56,6 +57,11 @@ npm run dev
 ```
 - **Web App (Vite React):** [http://localhost:5173](http://localhost:5173)
 - **API Server (Express):** [http://localhost:4000](http://localhost:4000)
+
+> **💡 Troubleshooting 500 Error on Another Machine:**
+> - **Node.js Version:** Run `node -v`. If you are on Node 18 or 20, update to Node.js LTS (v22+) from [nodejs.org](https://nodejs.org/).
+> - **Missing Dependencies:** Run `npm run install:all` to ensure server and client modules are installed.
+> - **Database Seed:** The database seeds automatically on first launch. To manually re-seed, run `npm run seed`. Default password for all demo accounts is `Password123!`.
 
 ---
 
