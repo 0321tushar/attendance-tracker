@@ -9,16 +9,15 @@ import {
   Mail, 
   MapPin, 
   Navigation, 
-  ShieldAlert, 
-  ShieldCheck 
+  ShieldAlert 
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const DEMO_ACCOUNTS = [
   { role: 'Field Staff', name: 'Rohan Kapoor', email: 'field@meridian.demo', tag: 'GPS Mandatory' },
+  { role: 'Employee', name: 'Rohan Kapoor', email: 'employee@meridian.demo', tag: 'Field Visits' },
   { role: 'Office Staff', name: 'Ananya Verma', email: 'office@meridian.demo', tag: 'Office Staff' },
-  { role: 'Manager', name: 'Priya Nair', email: 'manager@meridian.demo', tag: 'Field Services' },
-  { role: 'Admin', name: 'Aarav Mehta', email: 'admin@meridian.demo', tag: 'All access' },
+  { role: 'Admin', name: 'Aarav Mehta', email: 'admin@meridian.demo', tag: 'All Access' },
 ];
 
 export default function LoginPage() {
@@ -111,7 +110,7 @@ export default function LoginPage() {
           {
             enableHighAccuracy: true,
             timeout: 10000,
-            maximumAge: 0, // Strict live coordinates, no cache
+            maximumAge: 0,
           }
         );
       } catch (err) {
@@ -130,7 +129,7 @@ export default function LoginPage() {
     let lng = null;
 
     // 1. Mandatory Geolocation for Field Staff
-    if (overrideRole === 'field' || loginEmail.includes('field')) {
+    if (overrideRole === 'field' || loginEmail.includes('field') || loginEmail.includes('employee')) {
       setStatusMessage('Detecting GPS Location (High Accuracy)...');
       try {
         const coords = await captureStrictGps();
@@ -225,7 +224,7 @@ export default function LoginPage() {
           </div>
 
           <p className="mt-1 text-xs text-slate-500">
-            Field support staff location is strictly verified via GPS before login is approved.
+            Employee accounts are created by your Admin only. Sign in with your issued credentials.
           </p>
 
           {/* Role Mode Tabs */}
@@ -388,7 +387,7 @@ export default function LoginPage() {
                   onClick={() => {
                     setEmail(acc.email);
                     setPassword('Password123!');
-                    const isField = acc.role.includes('Field') || acc.email.includes('field');
+                    const isField = acc.role.includes('Field') || acc.role.includes('Employee') || acc.email.includes('field');
                     setRoleMode(isField ? 'field' : 'admin');
                     doLogin(acc.email, 'Password123!', isField ? 'field' : 'admin');
                   }}

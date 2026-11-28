@@ -71,8 +71,8 @@ export default function LiveMapPage() {
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
           >
             <option value="all">All staff ({data?.staff?.length || 0})</option>
-            <option value="in_field">In Field ({data?.summary?.inField || 0})</option>
-            <option value="in_office">In Office ({data?.summary?.inOffice || 0})</option>
+            <option value="in_field">Field Work ({data?.summary?.inField || 0})</option>
+            <option value="in_office">Work from Office ({data?.summary?.inOffice || 0})</option>
             <option value="completed">Work Ended ({data?.summary?.completed || 0})</option>
             <option value="not_started">Not Started ({data?.summary?.notStarted || 0})</option>
           </select>
@@ -112,11 +112,11 @@ export default function LiveMapPage() {
             </span>
             <span className="flex items-center gap-1.5">
               <span className="inline-block h-2.5 w-2.5 rounded-full bg-blue-600" />
-              In Field
+              Field Work
             </span>
             <span className="flex items-center gap-1.5">
               <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-600" />
-              In Office
+              Work from Office
             </span>
             <span className="flex items-center gap-1.5">
               <span className="inline-block h-2.5 w-2.5 rounded-full bg-slate-600" />
@@ -186,7 +186,26 @@ export default function LiveMapPage() {
                             {formatTime(stop.recorded_at)}
                           </span>
                         </div>
-                        <p className="mt-0.5 text-slate-700">{stop.destination_name}</p>
+                        <p className="mt-0.5 font-medium text-slate-800">{stop.destination_name}</p>
+                        {(stop.customer_name || stop.customer_phone) && (
+                          <p className="mt-0.5 text-slate-700">
+                            {stop.customer_name || '—'}
+                            {stop.customer_phone && (
+                              <>
+                                {' · '}
+                                <a
+                                  href={`tel:${stop.customer_phone}`}
+                                  className="tabular-nums text-blue-600 hover:underline"
+                                >
+                                  {stop.customer_phone}
+                                </a>
+                              </>
+                            )}
+                          </p>
+                        )}
+                        {stop.customer_address && (
+                          <p className="text-[11px] text-slate-500">{stop.customer_address}</p>
+                        )}
                         {stop.purpose && <p className="text-[11px] text-slate-500">{stop.purpose}</p>}
                         <a
                           href={`https://www.google.com/maps?q=${stop.latitude},${stop.longitude}`}
@@ -210,6 +229,33 @@ export default function LiveMapPage() {
                         {selectedPerson.currentPlace || 'Not checked in yet'}
                       </span>
                     </p>
+                    {selectedPerson.currentCustomerName && (
+                      <p>
+                        Contact:{' '}
+                        <span className="font-medium text-slate-900">
+                          {selectedPerson.currentCustomerName}
+                        </span>
+                        {selectedPerson.currentCustomerPhone && (
+                          <>
+                            {' · '}
+                            <a
+                              href={`tel:${selectedPerson.currentCustomerPhone}`}
+                              className="tabular-nums text-blue-600 hover:underline"
+                            >
+                              {selectedPerson.currentCustomerPhone}
+                            </a>
+                          </>
+                        )}
+                      </p>
+                    )}
+                    {selectedPerson.currentCustomerAddress && (
+                      <p>
+                        Address:{' '}
+                        <span className="text-slate-800">
+                          {selectedPerson.currentCustomerAddress}
+                        </span>
+                      </p>
+                    )}
                     {selectedPerson.work_mode === 'office' &&
                       selectedPerson.within_office_geofence !== null && (
                         <p>

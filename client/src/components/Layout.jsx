@@ -13,10 +13,10 @@ import { useAuth } from '../context/AuthContext';
 import { getInitials } from '../lib/format';
 
 const NAV_ITEMS = [
-  { to: '/', label: 'My Shift & Overview', icon: Compass, roles: ['admin', 'manager', 'employee'] },
-  { to: '/live-map', label: 'Live Field & Office Map', icon: MapPin, roles: ['admin', 'manager'] },
-  { to: '/attendance', label: 'Attendance & Reports', icon: ClipboardList, roles: ['admin', 'manager', 'employee'] },
-  { to: '/team', label: 'Team & Office Policy', icon: Users, roles: ['admin', 'manager'] },
+  { to: '/', label: 'My Shift & Overview', icon: Compass, roles: ['admin', 'employee'] },
+  { to: '/live-map', label: 'Live Field & Office Map', icon: MapPin, roles: ['admin'] },
+  { to: '/attendance', label: 'Attendance & Reports', icon: ClipboardList, roles: ['admin', 'employee'] },
+  { to: '/team', label: 'Team & Office Policy', icon: Users, roles: ['admin'] },
 ];
 
 function BrandMark() {
@@ -67,10 +67,9 @@ export default function Layout() {
                 end={item.to === '/'}
                 onClick={() => setMobileOpen(false)}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
-                    isActive
-                      ? 'bg-slate-100 text-slate-900'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${isActive
+                    ? 'bg-slate-100 text-slate-900'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                   }`
                 }
               >

@@ -1,42 +1,40 @@
 # TrackDesk Pro — Field Employee Attendance & GPS Tracking Web System
 
-A full-stack, mobile-friendly workforce attendance and live GPS tracking web system built with **React (Vite + Tailwind CSS + Leaflet.js)** and **Node.js Express**.
+A client-ready workforce attendance and live GPS tracking web system built with **React (Vite + Tailwind CSS + Leaflet.js)** and **Node.js Express**.
+
+Supports both **office check-ins** (with headquarters geofence verification) and **field staff tracking** (contact person name, phone, address, customer location, live GPS checkpoints, daily route trails, and end-of-shift clock-out + logout).
 
 ---
 
-## 🎯 Core Features & Requirements Implemented
+## 🎯 Core Features & Capabilities
 
-1. **Mandatory Geolocation on Login & Punch-In (High Accuracy)**:
-   - When a field support employee logs in or clicks "Punch In / Clock In", high-accuracy HTML5 Geolocation (`enableHighAccuracy: true`, `maximumAge: 0`) is triggered.
-   - Shows active loading state: *"Detecting GPS Location (High Accuracy)..."*.
-   - **Strict Blocking**: If GPS permission is denied or location services are turned off, the login/punch-in is strictly blocked with a clear, actionable error message.
-   - Single request payload: Credentials + Latitude + Longitude + Device User-Agent sent together to the backend.
-   - Office / Admin login mode allows desk login while still tracking GPS if available.
-   - **Insecure HTTP Detection**: Displays an informative warning on mobile devices if the site is served over insecure HTTP, explaining why mobile browsers restrict geolocation APIs.
+- **Roles & Permissions:**
+  - **Employee:** Clock in (`In Office` or `On Field`), enter customer contact name, phone, address, and destination, log field stops throughout the day, view personal attendance logs, and **Clock Out** or **Clock Out & Logout** when work is over.
+  - **Admin:** Live Field & Office Map across all staff, full attendance logs & CSV/PDF reports, staff directory management (`Employee` or `Admin`), and headquarters geofence & shift policy settings.
 
-2. **Automated Reverse Geocoding (Address Resolution)**:
-   - Automatically converts latitude and longitude into human-readable street/area addresses via the **OpenStreetMap Nominatim API**.
-   - Handles network timeouts and rate-limiting gracefully with coordinate fallbacks.
-   - Stores resolved street addresses directly in the attendance records.
+- **Mandatory Geolocation on Login & Punch-In (High Accuracy):**
+  - When a field support employee logs in or clicks "Punch In / Clock In", high-accuracy HTML5 Geolocation (`enableHighAccuracy: true`, `maximumAge: 0`) is triggered.
+  - Shows active loading state: *"Detecting GPS Location (High Accuracy)..."*.
+  - **Strict Blocking**: If GPS permission is denied or location services are turned off, the login/punch-in is strictly blocked with a clear, actionable error message.
+  - Single request payload: Credentials + Latitude + Longitude + Device User-Agent sent together to the backend.
+  - Office / Admin login mode allows desk login while still tracking GPS if available.
+  - **Insecure HTTP Detection**: Displays an informative warning on mobile devices if the site is served over insecure HTTP, explaining why mobile browsers restrict geolocation APIs.
 
-3. **Employee Dashboard**:
-   - Real-time digital clock and shift status indicator (*Not Started*, *Active Field Shift*, *Completed*).
-   - Instant GPS Punch-In & Punch-Out with site visit notes.
-   - Today's attendance summary with timestamp, coordinates, and resolved street address.
-   - Interactive Leaflet.js map preview with pins and route markers.
-   - Complete 30-day attendance history.
+- **Automated Reverse Geocoding (Address Resolution):**
+  - Automatically converts latitude and longitude into human-readable street/area addresses via the **OpenStreetMap Nominatim API**.
+  - Handles network timeouts and rate-limiting gracefully with coordinate fallbacks.
+  - Stores resolved street addresses directly in the attendance records.
 
-4. **Admin Dashboard & Attendance Reports**:
-   - Filter logs by **Date Range (From / To)**, **Employee**, **Work Mode (Field / Office)**, and **Status**.
-   - **"View on Map"** modal on every attendance record: Opens an interactive Leaflet.js popup showing the employee's exact punch-in location (Green pin), field stops (Blue pins), and punch-out location (Red pin) connected with route polylines.
-   - Export filtered attendance logs to **CSV / Excel** with UTF-8 BOM encoding.
-   - Printable / PDF-ready view.
+- **Admin Dashboard & Attendance Reports:**
+  - Filter logs by **Date Range (From / To)**, **Employee**, **Work Mode (Field / Office)**, and **Status**.
+  - **"View on Map"** modal on every attendance record: Opens an interactive Leaflet.js popup showing the employee's exact punch-in location (Green pin), field stops (Blue pins), and punch-out location (Red pin) connected with route polylines.
+  - Export filtered attendance logs to **CSV / Excel** with UTF-8 BOM encoding.
 
-5. **Security & Edge Cases**:
-   - Secure password hashing with bcrypt.
-   - Prevention of duplicate punch-ins on the same day without clocking out first.
-   - Responsive mobile-first layout designed for field smartphone browsers.
-   - `schema.sql` included for MySQL deployments alongside the zero-config SQLite backend.
+- **Security & Edge Cases:**
+  - Secure password hashing with bcrypt.
+  - Prevention of duplicate punch-ins on the same day without clocking out first.
+  - Responsive mobile-first layout designed for field smartphone browsers.
+  - `schema.sql` included for MySQL deployments alongside the zero-config SQLite backend.
 
 ---
 
@@ -51,7 +49,6 @@ In the project root, run:
 ```bash
 npm run install:all
 ```
-*(This installs dependencies for both `server` and `client`)*
 
 ### 3. Start Development Servers
 ```bash
@@ -90,6 +87,6 @@ Modern mobile browsers (Chrome on Android, Safari on iOS) **strictly restrict** 
 | Role | Name | Email | GPS Policy |
 | :--- | :--- | :--- | :--- |
 | **Field Support** | Rohan Kapoor | `field@meridian.demo` | **Strict GPS Mandatory** (Blocks without GPS) |
+| **General Employee** | Rohan Kapoor | `employee@meridian.demo` | Field & Customer Visits |
 | **Site Technician** | Ananya Verma | `office@meridian.demo` | Office / Field Staff |
-| **Manager** | Priya Nair | `manager@meridian.demo` | Field Services Team View |
 | **Admin Director** | Aarav Mehta | `admin@meridian.demo` | All Access & Admin Map Modal |

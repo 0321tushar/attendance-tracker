@@ -10,6 +10,7 @@ import {
   LogOut,
   MapPin,
   Navigation,
+  Phone,
   Plus,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -24,15 +25,35 @@ import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 
 const PRESET_LOCATIONS = [
-  { label: 'Meridian HQ — Connaught Place', lat: 28.6315, lng: 77.2167 },
-  { label: 'DLF CyberHub — Gurugram', lat: 28.495, lng: 77.0895 },
-  { label: 'Noida Sector 62 — Tech Park', lat: 28.6279, lng: 77.3649 },
-  { label: 'Okhla Industrial Estate', lat: 28.5358, lng: 77.2732 },
+  {
+    label: 'DLF CyberHub — Gurugram',
+    address: 'Tower B, 4th Floor, DLF CyberHub, Phase 2, Gurugram',
+    lat: 28.495,
+    lng: 77.0895,
+  },
+  {
+    label: 'Noida Sector 62 — Tech Park',
+    address: 'Plot C-24, Stellar IT Park, Sector 62, Noida',
+    lat: 28.6279,
+    lng: 77.3649,
+  },
+  {
+    label: 'Okhla Industrial Estate Phase II',
+    address: 'Block B-19, Okhla Industrial Estate Phase II, New Delhi',
+    lat: 28.5358,
+    lng: 77.2732,
+  },
+  {
+    label: 'Meridian HQ — Connaught Place',
+    address: 'Meridian HQ, Connaught Place, New Delhi',
+    lat: 28.6315,
+    lng: 77.2167,
+  },
 ];
 
 export default function DashboardPage() {
   const { user, settings, logout } = useAuth();
-  const isPrivileged = user?.role === 'admin' || user?.role === 'manager';
+  const isPrivileged = user?.role === 'admin';
 
   const [todayData, setTodayData] = useState(null);
   const [liveTeam, setLiveTeam] = useState(null);
@@ -44,7 +65,11 @@ export default function DashboardPage() {
   const [workMode, setWorkMode] = useState(() =>
     user?.work_type === 'field' ? 'field' : 'office'
   );
+  const [officeWork, setOfficeWork] = useState('');
   const [plannedDestination, setPlannedDestination] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerAddress, setCustomerAddress] = useState('');
   const [coords, setCoords] = useState(null); // { lat, lng, label }
   const [locating, setLocating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -54,6 +79,9 @@ export default function DashboardPage() {
   const [visitForm, setVisitForm] = useState({
     visitType: 'heading_to',
     destinationName: '',
+    customerName: '',
+    customerPhone: '',
+    customerAddress: '',
     purpose: '',
     lat: '',
     lng: '',
@@ -134,7 +162,7 @@ export default function DashboardPage() {
           setLocating(false);
           setFeedback({
             type: 'error',
-            text: `${err.message || 'Location permission denied'}. Turn on device location service.`,
+            text: `${err.message || 'Location permission denied'}. Turn on device location service or select a preset location below.`,
           });
         }
       },
@@ -185,10 +213,19 @@ export default function DashboardPage() {
         method: 'POST',
         body: JSON.stringify({
           workMode,
-          plannedDestination: workMode === 'field' ? plannedDestination : settings?.office_name,
+          plannedDestination:
+            workMode === 'field'
+              ? plannedDestination
+              : officeWork.trim() || settings?.office_name,
+          customerName: workMode === 'field' ? customerName : undefined,
+          customerPhone: workMode === 'field' ? customerPhone : undefined,
+          customerAddress: workMode === 'field' ? customerAddress : undefined,
           latitude: activeCoords?.lat,
           longitude: activeCoords?.lng,
-          address: activeCoords?.label || (workMode === 'field' ? plannedDestination : settings?.office_name),
+          address:
+            workMode === 'field'
+              ? customerAddress || activeCoords?.label || plannedDestination
+              : activeCoords?.label || settings?.office_name,
         }),
       });
       setFeedback({ type: 'success', text: 'Shift started. Have a productive day.' });
@@ -210,14 +247,26 @@ export default function DashboardPage() {
         body: JSON.stringify({
           visitType: visitForm.visitType,
           destinationName: visitForm.destinationName,
+          customerName: visitForm.customerName,
+          customerPhone: visitForm.customerPhone,
+          customerAddress: visitForm.customerAddress,
           purpose: visitForm.purpose,
           latitude: Number(visitForm.lat),
           longitude: Number(visitForm.lng),
         }),
       });
       setVisitModalOpen(false);
-      setVisitForm({ visitType: 'heading_to', destinationName: '', purpose: '', lat: '', lng: '' });
-      setFeedback({ type: 'success', text: 'Field location update recorded.' });
+      setVisitForm({
+        visitType: 'heading_to',
+        destinationName: '',
+        customerName: '',
+        customerPhone: '',
+        customerAddress: '',
+        purpose: '',
+        lat: '',
+        lng: '',
+      });
+      setFeedback({ type: 'success', text: 'Field visit and customer details updated.' });
       await loadAll();
     } catch (err) {
       setFeedback({ type: 'error', text: err.message });
@@ -335,11 +384,10 @@ export default function DashboardPage() {
 
       {feedback && (
         <div
-          className={`rounded-lg border px-4 py-2.5 text-xs font-medium ${
-            feedback.type === 'error'
+          className={`rounded-lg border px-4 py-2.5 text-xs font-medium ${feedback.type === 'error'
               ? 'border-rose-200 bg-rose-50 text-rose-700'
               : 'border-emerald-200 bg-emerald-50 text-emerald-700'
-          }`}
+            }`}
         >
           {feedback.text}
         </div>
@@ -370,12 +418,12 @@ export default function DashboardPage() {
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
                 {!todayLog
-                  ? 'Select office or field mode and attach your location to begin your shift.'
+                  ? 'Select office or field mode to begin your shift.'
                   : !todayLog.check_out_at
-                  ? `Clocked in at ${formatTime(todayLog.check_in_at)} · Elapsed: ${formatDuration(
+                    ? `Clocked in at ${formatTime(todayLog.check_in_at)} · Elapsed: ${formatDuration(
                       elapsedMinutes
                     )}`
-                  : `Completed shift (${formatTime(todayLog.check_in_at)} – ${formatTime(
+                    : `Completed shift (${formatTime(todayLog.check_in_at)} – ${formatTime(
                       todayLog.check_out_at
                     )}) · Total: ${formatDuration(todayLog.work_minutes)}`}
               </p>
@@ -390,6 +438,9 @@ export default function DashboardPage() {
                   setVisitForm({
                     visitType: 'heading_to',
                     destinationName: '',
+                    customerName: '',
+                    customerPhone: '',
+                    customerAddress: '',
                     purpose: '',
                     lat: String(coords?.lat || settings?.office_lat || '28.6315'),
                     lng: String(coords?.lng || settings?.office_lng || '77.2167'),
@@ -426,59 +477,120 @@ export default function DashboardPage() {
         {/* Not Checked In Form */}
         {!todayLog && (
           <form onSubmit={handleClockIn} className="mt-5 space-y-4">
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <div>
-                <label className="block text-xs font-medium text-slate-700">Work mode</label>
-                <div className="mt-1.5 grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setWorkMode('office')}
-                    className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-xs font-medium transition ${
-                      workMode === 'office'
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            <div>
+              <label className="block text-xs font-medium text-slate-700">Work mode</label>
+              <div className="mt-1.5 grid max-w-md grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setWorkMode('office')}
+                  className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-xs font-medium transition ${workMode === 'office'
+                      ? 'border-slate-900 bg-slate-900 text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                     }`}
-                  >
-                    <Building2 className="h-4 w-4" />
-                    <span>In Office</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWorkMode('field')}
-                    className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-xs font-medium transition ${
-                      workMode === 'field'
-                        ? 'border-blue-600 bg-blue-600 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                >
+                  <Building2 className="h-4 w-4" />
+                  <span>Work from Office</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWorkMode('field')}
+                  className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-xs font-medium transition ${workMode === 'field'
+                      ? 'border-blue-600 bg-blue-600 text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                     }`}
-                  >
-                    <Navigation className="h-4 w-4" />
-                    <span>On Field</span>
-                  </button>
+                >
+                  <Navigation className="h-4 w-4" />
+                  <span>Field Work</span>
+                </button>
+              </div>
+            </div>
+
+            {workMode === 'office' ? (
+              <div className="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Office Location
+                  </label>
+                  <div className="mt-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+                    <span className="font-medium text-slate-900">{settings?.office_name}</span>{' '}
+                    <span className="text-slate-400">
+                      (Geofence {settings?.office_radius_m || 500}m)
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Today&apos;s Office Work / Desk (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={officeWork}
+                    onChange={(e) => setOfficeWork(e.target.value)}
+                    placeholder="e.g. Dispatch desk, client calls, reporting"
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  />
                 </div>
               </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Contact Person Name (where going)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="e.g. Rajesh Malhotra"
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700">
-                  {workMode === 'field'
-                    ? 'Where are you going today? (First destination)'
-                    : 'Office location'}
-                </label>
-                {workMode === 'field' ? (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Contact Number
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="e.g. +91 98102 44120"
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Customer Location (Where to go)
+                  </label>
                   <input
                     type="text"
                     required
                     value={plannedDestination}
                     onChange={(e) => setPlannedDestination(e.target.value)}
-                    placeholder="e.g. DLF CyberHub Tower B — Client installation"
-                    className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                    placeholder="e.g. DLF CyberHub — Tower B, Gurugram"
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
                   />
-                ) : (
-                  <div className="mt-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
-                    {settings?.office_name} (Geofence {settings?.office_radius_m || 500}m)
-                  </div>
-                )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    Full Visit Address
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={customerAddress}
+                    onChange={(e) => setCustomerAddress(e.target.value)}
+                    placeholder="e.g. Tower B, 4th Floor, DLF CyberHub, Phase 2"
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -486,11 +598,11 @@ export default function DashboardPage() {
                   <MapPin className="h-4 w-4 text-slate-500" />
                   {coords ? (
                     <span className="font-medium tabular-nums text-slate-900">
-                      Location attached: {coords.label || 'GPS'} ({coords.lat}, {coords.lng})
+                      GPS attached: {coords.label || 'GPS'} ({coords.lat}, {coords.lng})
                     </span>
                   ) : (
                     <span className="text-slate-600">
-                      Attach your GPS coordinates so office geofence or field starting point is recorded.
+                      Attach GPS coordinates to pin your location on the live map.
                     </span>
                   )}
                 </div>
@@ -514,8 +626,9 @@ export default function DashboardPage() {
                       const preset = PRESET_LOCATIONS.find((p) => p.label === e.target.value);
                       if (preset) {
                         setCoords({ lat: preset.lat, lng: preset.lng, label: preset.label });
-                        if (workMode === 'field' && !plannedDestination) {
-                          setPlannedDestination(preset.label);
+                        if (workMode === 'field') {
+                          if (!plannedDestination) setPlannedDestination(preset.label);
+                          if (!customerAddress) setCustomerAddress(preset.address);
                         }
                       }
                     }}
@@ -550,48 +663,91 @@ export default function DashboardPage() {
           <div className="mt-5 space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3.5 text-xs">
-                <p className="text-slate-500">Current Destination / Site</p>
+                <p className="text-slate-500">
+                  {todayLog.work_mode === 'office'
+                    ? 'Work from Office — Desk / Task'
+                    : 'Customer Location (Where to go)'}
+                </p>
                 <p className="mt-1 font-medium text-slate-900">
                   {todayLog.planned_destination || todayLog.check_in_address || '—'}
                 </p>
+                {todayLog.work_mode === 'office' && todayLog.check_in_address && (
+                  <p className="mt-0.5 text-[11px] text-slate-500">{todayLog.check_in_address}</p>
+                )}
+                {todayLog.customer_address && (
+                  <p className="mt-0.5 text-[11px] text-slate-500">{todayLog.customer_address}</p>
+                )}
               </div>
+
               <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3.5 text-xs">
-                <p className="text-slate-500">Clock-In Verification</p>
-                <p className="mt-1 font-medium text-slate-900">
-                  {todayLog.work_mode === 'office'
-                    ? todayLog.within_office_geofence === 1
+                <p className="text-slate-500">
+                  {todayLog.work_mode === 'field' ? 'Contact Person' : 'Office Verification'}
+                </p>
+                {todayLog.work_mode === 'field' ? (
+                  <div className="mt-1">
+                    <p className="font-medium text-slate-900">
+                      {todayLog.customer_name || '—'}
+                    </p>
+                    {todayLog.customer_phone && (
+                      <a
+                        href={`tel:${todayLog.customer_phone}`}
+                        className="mt-0.5 inline-flex items-center gap-1 tabular-nums text-[11px] font-medium text-blue-600 hover:underline"
+                      >
+                        <Phone className="h-3 w-3" />
+                        <span>{todayLog.customer_phone}</span>
+                      </a>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-1 font-medium text-slate-900">
+                    {todayLog.within_office_geofence === 1
                       ? `Inside HQ (${todayLog.distance_from_office_m}m away)`
                       : todayLog.within_office_geofence === 0
-                      ? `Outside HQ (${todayLog.distance_from_office_m}m away)`
-                      : 'Office Check-In'
-                    : `${stops.length} field ${stops.length === 1 ? 'stop' : 'stops'} logged`}
-                </p>
+                        ? `Outside HQ (${todayLog.distance_from_office_m}m away)`
+                        : 'Office Check-In'}
+                  </p>
+                )}
               </div>
+
               <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3.5 text-xs">
                 <p className="text-slate-500">Shift Status</p>
                 <p className="mt-1 font-medium text-slate-900">
                   {todayLog.check_out_at
                     ? `Ended at ${formatTime(todayLog.check_out_at)}`
-                    : 'Active — remember to clock out when work is over'}
+                    : 'Active — clock out when work is over'}
                 </p>
+                {todayLog.work_mode === 'field' && (
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {stops.length} field {stops.length === 1 ? 'stop' : 'stops'} logged
+                  </p>
+                )}
               </div>
             </div>
 
             {stops.length > 0 && (
               <div className="rounded-lg border border-slate-200 p-4">
                 <h3 className="text-xs font-semibold text-slate-900">Today&apos;s Field Route Stops</h3>
-                <div className="mt-3 space-y-2.5">
+                <div className="mt-3 space-y-3">
                   {stops.map((stop, idx) => (
                     <div
                       key={stop.id}
-                      className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-blue-500 pl-3 text-xs"
+                      className="flex flex-wrap items-start justify-between gap-2 border-l-2 border-blue-500 pl-3 text-xs"
                     >
                       <div>
                         <p className="font-medium text-slate-900">
                           {idx + 1}. {VISIT_TYPE_LABELS[stop.visit_type] || stop.visit_type}:{' '}
                           {stop.destination_name}
                         </p>
-                        {stop.purpose && <p className="text-slate-500">{stop.purpose}</p>}
+                        {(stop.customer_name || stop.customer_phone) && (
+                          <p className="mt-0.5 text-slate-700">
+                            Contact: <span className="font-medium">{stop.customer_name || '—'}</span>
+                            {stop.customer_phone ? ` · ${stop.customer_phone}` : ''}
+                          </p>
+                        )}
+                        {stop.customer_address && (
+                          <p className="text-[11px] text-slate-500">{stop.customer_address}</p>
+                        )}
+                        {stop.purpose && <p className="text-[11px] text-slate-500">{stop.purpose}</p>}
                       </div>
                       <div className="flex items-center gap-3 text-[11px] tabular-nums text-slate-500">
                         <span>{formatTime(stop.recorded_at)}</span>
@@ -653,7 +809,7 @@ export default function DashboardPage() {
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">Team Location &amp; Duty Today</h2>
                 <p className="text-xs text-slate-500">
-                  Real-time view of office presence and where field staff are heading
+                  Real-time view of office presence, field locations, and customer contacts
                 </p>
               </div>
               <Link
@@ -671,9 +827,9 @@ export default function DashboardPage() {
                   <tr className="border-b border-slate-100 text-slate-500">
                     <th className="px-5 py-2.5 font-medium">Staff</th>
                     <th className="px-5 py-2.5 font-medium">Duty State</th>
-                    <th className="px-5 py-2.5 font-medium">Where They Are / Going</th>
+                    <th className="px-5 py-2.5 font-medium">Customer Location &amp; Address</th>
+                    <th className="px-5 py-2.5 font-medium">Contact Person</th>
                     <th className="px-5 py-2.5 font-medium">Clock In</th>
-                    <th className="px-5 py-2.5 font-medium">Clock Out</th>
                     <th className="px-5 py-2.5 font-medium text-right">Track</th>
                   </tr>
                 </thead>
@@ -691,17 +847,28 @@ export default function DashboardPage() {
                       </td>
                       <td className="max-w-xs px-5 py-3 text-slate-700">
                         <p className="truncate font-medium">{person.currentPlace || '—'}</p>
-                        {person.latestStop?.purpose && (
+                        {person.currentCustomerAddress && (
                           <p className="truncate text-[11px] text-slate-400">
-                            {person.latestStop.purpose}
+                            {person.currentCustomerAddress}
                           </p>
+                        )}
+                      </td>
+                      <td className="px-5 py-3 text-slate-700">
+                        {person.currentCustomerName ? (
+                          <div>
+                            <p className="font-medium text-slate-900">{person.currentCustomerName}</p>
+                            {person.currentCustomerPhone && (
+                              <p className="tabular-nums text-[11px] text-slate-500">
+                                {person.currentCustomerPhone}
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
                         )}
                       </td>
                       <td className="whitespace-nowrap px-5 py-3 tabular-nums text-slate-700">
                         {formatTime(person.check_in_at)}
-                      </td>
-                      <td className="whitespace-nowrap px-5 py-3 tabular-nums text-slate-700">
-                        {formatTime(person.check_out_at)}
                       </td>
                       <td className="px-5 py-3 text-right">
                         {person.currentLat ? (
@@ -728,27 +895,57 @@ export default function DashboardPage() {
       <Modal
         open={visitModalOpen}
         onClose={() => setVisitModalOpen(false)}
-        title="Log Field Location / Next Stop"
-        description="Update where you are going or check in at a client site."
+        title="Log Field Visit / Customer Location"
+        description="Enter the person name, contact number, address, and location where you are going."
       >
-        <form onSubmit={handleLogFieldVisit} className="space-y-4">
+        <form onSubmit={handleLogFieldVisit} className="space-y-3.5">
           <div>
-            <label className="block text-xs font-medium text-slate-700">Status</label>
+            <label className="block text-xs font-medium text-slate-700">Visit Status</label>
             <select
               value={visitForm.visitType}
               onChange={(e) => setVisitForm({ ...visitForm, visitType: e.target.value })}
               className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
             >
-              <option value="heading_to">Heading to destination</option>
-              <option value="arrived">Arrived at client / site</option>
+              <option value="heading_to">Heading to customer location</option>
+              <option value="arrived">Arrived at customer site</option>
               <option value="completed">Completed visit</option>
               <option value="checkpoint">General checkpoint</option>
             </select>
           </div>
 
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium text-slate-700">
+                Contact Person Name
+              </label>
+              <input
+                type="text"
+                required
+                value={visitForm.customerName}
+                onChange={(e) => setVisitForm({ ...visitForm, customerName: e.target.value })}
+                placeholder="e.g. Rajesh Malhotra"
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700">
+                Contact Number
+              </label>
+              <input
+                type="tel"
+                required
+                value={visitForm.customerPhone}
+                onChange={(e) => setVisitForm({ ...visitForm, customerPhone: e.target.value })}
+                placeholder="e.g. +91 98102 44120"
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs tabular-nums text-slate-900 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+          </div>
+
           <div>
             <label className="block text-xs font-medium text-slate-700">
-              Destination / Site name
+              Customer Location (Where to go)
             </label>
             <input
               type="text"
@@ -756,6 +953,20 @@ export default function DashboardPage() {
               value={visitForm.destinationName}
               onChange={(e) => setVisitForm({ ...visitForm, destinationName: e.target.value })}
               placeholder="e.g. Noida Sector 62 — Stellar IT Park"
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Full Visit Address
+            </label>
+            <input
+              type="text"
+              required
+              value={visitForm.customerAddress}
+              onChange={(e) => setVisitForm({ ...visitForm, customerAddress: e.target.value })}
+              placeholder="e.g. Plot C-24, Stellar IT Park, Sector 62, Noida"
               className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
             />
           </div>
@@ -796,6 +1007,7 @@ export default function DashboardPage() {
                       setVisitForm((prev) => ({
                         ...prev,
                         destinationName: prev.destinationName || p.label,
+                        customerAddress: prev.customerAddress || p.address,
                         lat: String(p.lat),
                         lng: String(p.lng),
                       }));
@@ -913,8 +1125,8 @@ export default function DashboardPage() {
               {submitting
                 ? 'Ending shift...'
                 : logoutAfterClockOut
-                ? 'Clock out & logout'
-                : 'Confirm clock out'}
+                  ? 'Clock out & logout'
+                  : 'Confirm clock out'}
             </button>
           </div>
         </form>

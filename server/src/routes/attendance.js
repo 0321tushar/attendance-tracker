@@ -41,6 +41,9 @@ router.post('/check-in', authenticate, async (req, res) => {
   const {
     workMode = req.user.work_type === 'field' ? 'field' : 'office',
     plannedDestination,
+    customerName,
+    customerPhone,
+    customerAddress,
     latitude,
     longitude,
     address,
@@ -59,6 +62,10 @@ router.post('/check-in', authenticate, async (req, res) => {
       error: 'Live GPS location is strictly mandatory to check in for field duty. Please turn ON device GPS and grant browser permissions.',
     });
   }
+
+  const cleanCustomerName = workMode === 'field' && customerName ? String(customerName).trim() : null;
+  const cleanCustomerPhone = workMode === 'field' && customerPhone ? String(customerPhone).trim() : null;
+  const cleanCustomerAddress = workMode === 'field' && customerAddress ? String(customerAddress).trim() : null;
 
   const todayStr = formatLocalDate(new Date());
   const existing = db
@@ -91,7 +98,7 @@ router.post('/check-in', authenticate, async (req, res) => {
   }
 
   // Automatic Reverse Geocoding with OpenStreetMap Nominatim
-  let resolvedAddress = String(address || '').trim();
+  let resolvedAddress = cleanCustomerAddress || String(address || '').trim();
   if (!resolvedAddress && hasCoords) {
     try {
       resolvedAddress = await reverseGeocode(latNum, lngNum);
@@ -110,22 +117,26 @@ router.post('/check-in', authenticate, async (req, res) => {
   const resolvedDestination =
     workMode === 'field'
       ? String(plannedDestination || resolvedAddress).trim()
-      : settings.office_name || 'Main Office';
+      : String(plannedDestination || '').trim() || settings.office_name || 'Main Office';
 
   const insertShift = db.transaction(() => {
     const result = db
       .prepare(`
         INSERT INTO attendance_logs (
           user_id, work_date, work_mode, planned_destination,
+          customer_name, customer_phone, customer_address,
           check_in_at, check_in_lat, check_in_lng, check_in_address,
           within_office_geofence, distance_from_office_m, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         req.user.id,
         todayStr,
         workMode,
         resolvedDestination,
+        cleanCustomerName,
+        cleanCustomerPhone,
+        cleanCustomerAddress,
         nowIso,
         latNum,
         lngNum,
@@ -139,13 +150,17 @@ router.post('/check-in', authenticate, async (req, res) => {
       db.prepare(`
         INSERT INTO field_locations (
           user_id, attendance_id, work_date, visit_type,
-          destination_name, purpose, latitude, longitude, recorded_at
-        ) VALUES (?, ?, ?, 'shift_start', ?, ?, ?, ?, ?)
+          destination_name, customer_name, customer_phone, customer_address,
+          purpose, latitude, longitude, recorded_at
+        ) VALUES (?, ?, ?, 'shift_start', ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         req.user.id,
         result.lastInsertRowid,
         todayStr,
         resolvedDestination,
+        cleanCustomerName,
+        cleanCustomerPhone,
+        cleanCustomerAddress,
         'Started field shift',
         latNum,
         lngNum,
@@ -195,9 +210,11 @@ router.post('/check-out', authenticate, async (req, res) => {
   const workMinutes = calculateWorkMinutes(existing.check_in_at, nowIso);
   const latNum = hasCoords ? Number(latitude) : null;
   const lngNum = hasCoords ? Number(longitude) : null;
-
   // Reverse geocode punch-out location
-  let resolvedAddress = String(address || '').trim();
+  let resolvedAddress =
+    String(address || '').trim() ||
+    existing.customer_address;
+
   if (!resolvedAddress && hasCoords) {
     try {
       resolvedAddress = await reverseGeocode(latNum, lngNum);
@@ -231,13 +248,17 @@ router.post('/check-out', authenticate, async (req, res) => {
       db.prepare(`
         INSERT INTO field_locations (
           user_id, attendance_id, work_date, visit_type,
-          destination_name, purpose, latitude, longitude, recorded_at
-        ) VALUES (?, ?, ?, 'shift_end', ?, ?, ?, ?, ?)
+          destination_name, customer_name, customer_phone, customer_address,
+          purpose, latitude, longitude, recorded_at
+        ) VALUES (?, ?, ?, 'shift_end', ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         req.user.id,
         existing.id,
         todayStr,
-        resolvedAddress || 'Field Shift End',
+        existing.planned_destination || resolvedAddress || 'Field Shift End',
+        existing.customer_name,
+        existing.customer_phone,
+        existing.customer_address,
         workOutNote ? String(workOutNote).trim() : 'Work completed and clocked out',
         latNum,
         lngNum,
@@ -296,8 +317,10 @@ function buildLogFilters(req) {
 
   if (search && String(search).trim()) {
     const term = `%${String(search).trim().toLowerCase()}%`;
-    where.push('(lower(u.name) LIKE ? OR lower(u.employee_code) LIKE ? OR lower(COALESCE(a.planned_destination, "")) LIKE ?)');
-    params.push(term, term, term);
+    where.push(
+      '(lower(u.name) LIKE ? OR lower(u.employee_code) LIKE ? OR lower(COALESCE(a.planned_destination, "")) LIKE ? OR lower(COALESCE(a.customer_name, "")) LIKE ? OR lower(COALESCE(a.customer_phone, "")) LIKE ?)'
+    );
+    params.push(term, term, term, term, term);
   }
 
   return { startDate, endDate, where, params };
@@ -371,7 +394,8 @@ router.get('/export.csv', authenticate, (req, res) => {
     .prepare(`
       SELECT
         a.work_date, u.employee_code, u.name, u.department, a.work_mode,
-        a.status, a.planned_destination, a.check_in_at, a.check_in_address,
+        a.status, a.planned_destination, a.customer_name, a.customer_phone,
+        a.customer_address, a.check_in_at, a.check_in_address,
         a.within_office_geofence, a.check_out_at, a.check_out_address,
         a.work_minutes, a.work_out_note,
         (SELECT COUNT(*) FROM field_locations fl WHERE fl.attendance_id = a.id) AS stops_count
@@ -398,7 +422,10 @@ router.get('/export.csv', authenticate, (req, res) => {
     'Department',
     'Work Mode',
     'Status',
-    'Destination / Assignment',
+    'Customer Location (Where to go)',
+    'Contact Person Name',
+    'Contact Number',
+    'Visit Address',
     'Clock In Time',
     'Clock In Location',
     'Office Geofence',
@@ -429,6 +456,9 @@ router.get('/export.csv', authenticate, (req, res) => {
         r.work_mode,
         r.status,
         r.planned_destination || '',
+        r.customer_name || '',
+        r.customer_phone || '',
+        r.customer_address || '',
         fmtTime(r.check_in_at),
         r.check_in_address || '',
         geofence,
