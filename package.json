@@ -2,6 +2,7 @@
   "name": "trackdesk",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Role-based office and field staff attendance tracker with live location trails",
   "engines": {
     "node": "22.x"
