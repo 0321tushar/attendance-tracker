@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ArrowRight,
   Building2,
+  Check,
   CheckCircle2,
   Clock,
   Crosshair,
   ExternalLink,
+  Flag,
   LogIn,
   LogOut,
+  Map,
   MapPin,
   Navigation,
   Phone,
   Plus,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
@@ -23,6 +28,7 @@ import {
 } from '../lib/format';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
+import AttendanceMapModal from '../components/AttendanceMapModal';
 
 const PRESET_LOCATIONS = [
   {
@@ -91,6 +97,27 @@ export default function DashboardPage() {
   const [clockOutOpen, setClockOutOpen] = useState(false);
   const [workOutNote, setWorkOutNote] = useState('');
   const [logoutAfterClockOut, setLogoutAfterClockOut] = useState(false);
+
+  // End task modal & state
+  const [endTaskModalOpen, setEndTaskModalOpen] = useState(false);
+  const [endTaskRemarks, setEndTaskRemarks] = useState('');
+
+  // Locate & Start next task modal & state
+  const [nextTaskModalOpen, setNextTaskModalOpen] = useState(false);
+  const [nextTaskForm, setNextTaskForm] = useState({
+    destinationName: '',
+    customerName: '',
+    customerPhone: '',
+    customerAddress: '',
+    purpose: '',
+    visitType: 'heading_to',
+    lat: '',
+    lng: '',
+    resolvedAddress: '',
+  });
+
+  // Map route modal state
+  const [mapModalOpen, setMapModalOpen] = useState(false);
 
   const loadAll = useCallback(async () => {
     try {
@@ -342,6 +369,151 @@ export default function DashboardPage() {
       ? Math.max(0, Math.round((now.getTime() - new Date(todayLog.check_in_at).getTime()) / 60000))
       : todayLog?.work_minutes || 0;
 
+  // Active task & timeline determination
+  const activeStops = stops.filter((s) => s.visit_type !== 'shift_end');
+  const latestStop = activeStops.length > 0 ? activeStops[activeStops.length - 1] : null;
+  // A task is actively in progress if shift is active and latest stop is not 'completed'
+  const isTaskInProgress = Boolean(
+    todayLog &&
+    !todayLog.check_out_at &&
+    (!latestStop || latestStop.visit_type !== 'completed')
+  );
+
+  const currentDest =
+    latestStop?.destination_name ||
+    todayLog?.planned_destination ||
+    todayLog?.check_in_address ||
+    'Assigned Site';
+
+  const currentCustName = latestStop?.customer_name || todayLog?.customer_name || '';
+  const currentCustPhone = latestStop?.customer_phone || todayLog?.customer_phone || '';
+  const currentCustAddress =
+    latestStop?.customer_address ||
+    todayLog?.customer_address ||
+    todayLog?.check_in_address ||
+    '';
+
+  const currentLat = latestStop?.latitude ?? todayLog?.check_in_lat ?? null;
+  const currentLng = latestStop?.longitude ?? todayLog?.check_in_lng ?? null;
+  const currentTaskStartTime = latestStop?.recorded_at || todayLog?.check_in_at;
+
+  const handleOpenEndTask = () => {
+    setEndTaskRemarks('');
+    setEndTaskModalOpen(true);
+  };
+
+  const handleConfirmEndTask = async (e) => {
+    e.preventDefault();
+    setFeedback(null);
+    setSubmitting(true);
+
+    let activeCoords = { lat: currentLat, lng: currentLng };
+
+    // Attempt high accuracy GPS capture for task completion
+    if (navigator.geolocation) {
+      try {
+        const livePos = await new Promise((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) =>
+              resolve({
+                lat: Number(pos.coords.latitude.toFixed(6)),
+                lng: Number(pos.coords.longitude.toFixed(6)),
+              }),
+            (err) => reject(err),
+            { enableHighAccuracy: true, timeout: 6000, maximumAge: 0 }
+          );
+        });
+        activeCoords = livePos;
+      } catch (_) {
+        // Fallback to current location coordinates
+      }
+    }
+
+    try {
+      await apiFetch('/locations/visit', {
+        method: 'POST',
+        body: JSON.stringify({
+          visitType: 'completed',
+          destinationName: currentDest,
+          customerName: currentCustName,
+          customerPhone: currentCustPhone,
+          customerAddress: currentCustAddress,
+          purpose: endTaskRemarks.trim() || 'Work completed at this location',
+          latitude: activeCoords?.lat || currentLat || 28.6315,
+          longitude: activeCoords?.lng || currentLng || 77.2167,
+        }),
+      });
+      setEndTaskModalOpen(false);
+      setFeedback({
+        type: 'success',
+        text: `Task at "${currentDest}" marked as completed. You can now locate and start your next task.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleOpenNextTask = () => {
+    setFeedback(null);
+    setLocating(true);
+
+    captureBrowserGps(async (g) => {
+      let resolved = '';
+      try {
+        const geoRes = await apiFetch(`/attendance/reverse-geocode?lat=${g.lat}&lng=${g.lng}`);
+        resolved = geoRes.address || '';
+      } catch (_) {}
+
+      setNextTaskForm({
+        destinationName: resolved ? resolved.split(',')[0].trim() : '',
+        customerName: '',
+        customerPhone: '',
+        customerAddress: resolved || '',
+        purpose: '',
+        visitType: 'heading_to',
+        lat: String(g.lat),
+        lng: String(g.lng),
+        resolvedAddress: resolved,
+      });
+      setNextTaskModalOpen(true);
+    });
+  };
+
+  const handleConfirmNextTask = async (e) => {
+    e.preventDefault();
+    setFeedback(null);
+    setSubmitting(true);
+
+    try {
+      await apiFetch('/locations/visit', {
+        method: 'POST',
+        body: JSON.stringify({
+          visitType: nextTaskForm.visitType,
+          destinationName: nextTaskForm.destinationName,
+          customerName: nextTaskForm.customerName,
+          customerPhone: nextTaskForm.customerPhone,
+          customerAddress: nextTaskForm.customerAddress,
+          purpose: nextTaskForm.purpose.trim() || 'Started next task/office visit',
+          latitude: Number(nextTaskForm.lat),
+          longitude: Number(nextTaskForm.lng),
+        }),
+      });
+      setNextTaskModalOpen(false);
+      setFeedback({
+        type: 'success',
+        text: `Next task for "${nextTaskForm.destinationName}" started successfully.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="space-y-5">
@@ -432,26 +604,51 @@ export default function DashboardPage() {
 
           {todayLog && !todayLog.check_out_at && (
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setVisitForm({
-                    visitType: 'heading_to',
-                    destinationName: '',
-                    customerName: '',
-                    customerPhone: '',
-                    customerAddress: '',
-                    purpose: '',
-                    lat: String(coords?.lat || settings?.office_lat || '28.6315'),
-                    lng: String(coords?.lng || settings?.office_lng || '77.2167'),
-                  });
-                  setVisitModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-700 transition hover:bg-blue-100"
-              >
-                <Navigation className="h-3.5 w-3.5" />
-                <span>Update field location</span>
-              </button>
+              {todayLog.work_mode === 'field' && (
+                isTaskInProgress ? (
+                  <button
+                    type="button"
+                    onClick={handleOpenEndTask}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-600 focus:outline-none"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>End Task</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={locating}
+                    onClick={handleOpenNextTask}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60 focus:outline-none"
+                  >
+                    <MapPin className="h-4 w-4" />
+                    <span>{locating ? 'Locating...' : '📍 Locate & Start Next Task / Office'}</span>
+                  </button>
+                )
+              )}
+
+              {todayLog.work_mode === 'field' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVisitForm({
+                      visitType: 'checkpoint',
+                      destinationName: currentDest,
+                      customerName: currentCustName,
+                      customerPhone: currentCustPhone,
+                      customerAddress: currentCustAddress,
+                      purpose: '',
+                      lat: String(currentLat || coords?.lat || settings?.office_lat || '28.6315'),
+                      lng: String(currentLng || coords?.lng || settings?.office_lng || '77.2167'),
+                    });
+                    setVisitModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  <Navigation className="h-3.5 w-3.5 text-slate-500" />
+                  <span>Update checkpoint</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -661,6 +858,92 @@ export default function DashboardPage() {
         {/* Active or Completed Shift Details */}
         {todayLog && (
           <div className="mt-5 space-y-4">
+            {/* Active Task / Completed Task Action Banner for Field Staff */}
+            {todayLog.work_mode === 'field' && !todayLog.check_out_at && (
+              isTaskInProgress ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-white shadow-sm">
+                        <Navigation className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-inset ring-amber-500/20">
+                            <span className="h-1.5 w-1.5 rounded-full bg-amber-600 animate-pulse" />
+                            Active Task in Progress
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            Since {formatTime(currentTaskStartTime)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-sm font-semibold text-slate-900">
+                          {currentDest}
+                        </p>
+                        {currentCustName && (
+                          <p className="mt-0.5 text-xs text-slate-700">
+                            Contact: <span className="font-medium">{currentCustName}</span>
+                            {currentCustPhone && (
+                              <a
+                                href={`tel:${currentCustPhone}`}
+                                className="ml-1.5 inline-flex items-center gap-0.5 font-medium text-blue-600 hover:underline"
+                              >
+                                <Phone className="h-3 w-3" />
+                                <span>{currentCustPhone}</span>
+                              </a>
+                            )}
+                          </p>
+                        )}
+                        {currentCustAddress && (
+                          <p className="mt-0.5 text-[11px] text-slate-500">{currentCustAddress}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleOpenEndTask}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2.5 text-xs font-semibold text-white shadow hover:bg-amber-600 transition"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>End Task</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-sm">
+                        <CheckCircle2 className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-600/20">
+                          ✓ Previous Task Completed
+                        </span>
+                        <p className="mt-1 text-xs font-medium text-slate-900">
+                          Work finished at {currentDest}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-600">
+                          Click below to capture your current location and track your next office or customer visit.
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={locating}
+                      onClick={handleOpenNextTask}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow hover:bg-blue-700 transition disabled:opacity-60"
+                    >
+                      <MapPin className="h-4 w-4" />
+                      <span>{locating ? 'Locating...' : '📍 Locate & Start Next Task / Office'}</span>
+                    </button>
+                  </div>
+                </div>
+              )
+            )}
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3.5 text-xs">
                 <p className="text-slate-500">
@@ -724,48 +1007,260 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {stops.length > 0 && (
-              <div className="rounded-lg border border-slate-200 p-4">
-                <h3 className="text-xs font-semibold text-slate-900">Today&apos;s Field Route Stops</h3>
-                <div className="mt-3 space-y-3">
-                  {stops.map((stop, idx) => (
-                    <div
-                      key={stop.id}
-                      className="flex flex-wrap items-start justify-between gap-2 border-l-2 border-blue-500 pl-3 text-xs"
-                    >
-                      <div>
-                        <p className="font-medium text-slate-900">
-                          {idx + 1}. {VISIT_TYPE_LABELS[stop.visit_type] || stop.visit_type}:{' '}
-                          {stop.destination_name}
-                        </p>
-                        {(stop.customer_name || stop.customer_phone) && (
-                          <p className="mt-0.5 text-slate-700">
-                            Contact: <span className="font-medium">{stop.customer_name || '—'}</span>
-                            {stop.customer_phone ? ` · ${stop.customer_phone}` : ''}
-                          </p>
-                        )}
-                        {stop.customer_address && (
-                          <p className="text-[11px] text-slate-500">{stop.customer_address}</p>
-                        )}
-                        {stop.purpose && <p className="text-[11px] text-slate-500">{stop.purpose}</p>}
-                      </div>
-                      <div className="flex items-center gap-3 text-[11px] tabular-nums text-slate-500">
-                        <span>{formatTime(stop.recorded_at)}</span>
-                        <a
-                          href={`https://www.google.com/maps?q=${stop.latitude},${stop.longitude}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
-                        >
-                          <span>Map</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      </div>
-                    </div>
-                  ))}
+            {/* Vertical Visual Timeline Component */}
+            <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="flex flex-col gap-2 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                    <Clock className="h-4 w-4 text-slate-500" />
+                    <span>Today&apos;s Work &amp; Field Journey Timeline</span>
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Live chronological timeline of your shifts, site assignments, task checkpoints, and completions.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+                    {stops.length + (todayLog.check_in_at ? 1 : 0)} timeline events
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMapModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                  >
+                    <Map className="h-3.5 w-3.5" />
+                    <span>View Map</span>
+                  </button>
                 </div>
               </div>
-            )}
+
+              <div className="relative mt-5 pl-7">
+                {/* Timeline vertical connector */}
+                <div className="absolute bottom-3 left-3 top-3 w-0.5 bg-slate-200" />
+
+                <div className="space-y-6">
+                  {/* Step 1: Shift Start Event */}
+                  <div className="relative flex items-start gap-3">
+                    <div className="absolute -left-7 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-white ring-4 ring-white shadow-sm">
+                      <Flag className="h-3 w-3" />
+                    </div>
+                    <div className="flex-1 rounded-lg border border-slate-100 bg-slate-50/60 p-3.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex items-center rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            Shift Started
+                          </span>
+                          <span className="font-semibold text-slate-900">
+                            {todayLog.work_mode === 'field' ? 'Field Duty Started' : 'Office Duty Started'}
+                          </span>
+                        </div>
+                        <span className="font-medium tabular-nums text-slate-500">
+                          {formatTime(todayLog.check_in_at)}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 font-medium text-slate-800">
+                        {todayLog.planned_destination || todayLog.check_in_address || settings?.office_name}
+                      </p>
+                      {todayLog.check_in_address && todayLog.check_in_address !== todayLog.planned_destination && (
+                        <p className="mt-0.5 text-[11px] text-slate-500">{todayLog.check_in_address}</p>
+                      )}
+                      {(todayLog.customer_name || todayLog.customer_phone) && (
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 text-slate-700">
+                          <span>Contact: <strong>{todayLog.customer_name || '—'}</strong></span>
+                          {todayLog.customer_phone && (
+                            <a
+                              href={`tel:${todayLog.customer_phone}`}
+                              className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
+                            >
+                              <Phone className="h-3 w-3" />
+                              <span>{todayLog.customer_phone}</span>
+                            </a>
+                          )}
+                        </div>
+                      )}
+                      {todayLog.check_in_lat && todayLog.check_in_lng && (
+                        <div className="mt-2 flex items-center gap-2">
+                          <a
+                            href={`https://www.google.com/maps?q=${todayLog.check_in_lat},${todayLog.check_in_lng}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:underline"
+                          >
+                            <span>GPS: {todayLog.check_in_lat}, {todayLog.check_in_lng}</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Step 2..N: Field Stops */}
+                  {stops.map((stop, idx) => {
+                    if (stop.visit_type === 'shift_start') return null;
+                    const isCompleted = stop.visit_type === 'completed';
+                    const isHeading = stop.visit_type === 'heading_to';
+                    const isArrived = stop.visit_type === 'arrived';
+                    const isShiftEnd = stop.visit_type === 'shift_end';
+
+                    return (
+                      <div key={stop.id} className="relative flex items-start gap-3">
+                        <div
+                          className={`absolute -left-7 flex h-6 w-6 items-center justify-center rounded-full text-white ring-4 ring-white shadow-sm ${
+                            isCompleted
+                              ? 'bg-emerald-600'
+                              : isHeading
+                              ? 'bg-blue-600'
+                              : isArrived
+                              ? 'bg-indigo-600'
+                              : isShiftEnd
+                              ? 'bg-slate-800'
+                              : 'bg-slate-500'
+                          }`}
+                        >
+                          {isCompleted ? (
+                            <Check className="h-3 w-3" />
+                          ) : isHeading ? (
+                            <Navigation className="h-3 w-3" />
+                          ) : isArrived ? (
+                            <MapPin className="h-3 w-3" />
+                          ) : (
+                            <Crosshair className="h-3 w-3" />
+                          )}
+                        </div>
+
+                        <div
+                          className={`flex-1 rounded-lg border p-3.5 text-xs ${
+                            isCompleted
+                              ? 'border-emerald-200 bg-emerald-50/40'
+                              : isHeading
+                              ? 'border-blue-200 bg-blue-50/40'
+                              : 'border-slate-100 bg-slate-50/60'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`inline-flex items-center rounded px-2 py-0.5 text-[10px] font-semibold ${
+                                  isCompleted
+                                    ? 'bg-emerald-100 text-emerald-800 ring-1 ring-inset ring-emerald-600/20'
+                                    : isHeading
+                                    ? 'bg-blue-100 text-blue-800 ring-1 ring-inset ring-blue-600/20'
+                                    : isArrived
+                                    ? 'bg-indigo-100 text-indigo-800 ring-1 ring-inset ring-indigo-600/20'
+                                    : 'bg-slate-100 text-slate-700'
+                                }`}
+                              >
+                                {VISIT_TYPE_LABELS[stop.visit_type] || stop.visit_type}
+                              </span>
+                              <span className="font-semibold text-slate-900">{stop.destination_name}</span>
+                            </div>
+                            <div className="flex items-center gap-2 font-medium tabular-nums text-slate-500">
+                              <span>{formatTime(stop.recorded_at)}</span>
+                              <a
+                                href={`https://www.google.com/maps?q=${stop.latitude},${stop.longitude}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-0.5 text-[11px] text-blue-600 hover:underline"
+                              >
+                                <span>Map</span>
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            </div>
+                          </div>
+
+                          {(stop.customer_name || stop.customer_phone) && (
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 text-slate-700">
+                              <span>Contact: <strong className="font-medium">{stop.customer_name || '—'}</strong></span>
+                              {stop.customer_phone && (
+                                <a
+                                  href={`tel:${stop.customer_phone}`}
+                                  className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
+                                >
+                                  <Phone className="h-3 w-3" />
+                                  <span>{stop.customer_phone}</span>
+                                </a>
+                              )}
+                            </div>
+                          )}
+
+                          {stop.customer_address && (
+                            <p className="mt-0.5 text-[11px] text-slate-500">{stop.customer_address}</p>
+                          )}
+
+                          {stop.purpose && (
+                            <p className="mt-1 text-[11px] text-slate-600 italic">
+                              Remarks: {stop.purpose}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Step Active: Live Task In Progress indicator (if shift active and task running) */}
+                  {!todayLog.check_out_at && isTaskInProgress && (
+                    <div className="relative flex items-start gap-3">
+                      <div className="absolute -left-7 flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-white ring-4 ring-blue-100 shadow-sm animate-pulse">
+                        <Navigation className="h-3 w-3" />
+                      </div>
+                      <div className="flex-1 rounded-lg border border-dashed border-blue-300 bg-blue-50/30 p-3.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5 font-semibold text-blue-900">
+                            <span className="h-2 w-2 rounded-full bg-blue-600 animate-ping" />
+                            Currently Working Here
+                          </span>
+                          <span className="text-[11px] font-medium text-blue-600">In Progress</span>
+                        </div>
+                        <p className="mt-1 font-medium text-slate-800">{currentDest}</p>
+                        {currentCustAddress && <p className="mt-0.5 text-[11px] text-slate-500">{currentCustAddress}</p>}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Step Final: Shift Ended Event (if clocked out) */}
+                  {todayLog.check_out_at && (
+                    <div className="relative flex items-start gap-3">
+                      <div className="absolute -left-7 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-white ring-4 ring-white shadow-sm">
+                        <LogOut className="h-3 w-3" />
+                      </div>
+                      <div className="flex-1 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-900">Shift Ended</span>
+                          <span className="font-medium tabular-nums text-slate-500">
+                            {formatTime(todayLog.check_out_at)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-slate-700">
+                          Total Hours Worked: <strong>{formatDuration(todayLog.work_minutes)}</strong>
+                        </p>
+                        {todayLog.check_out_address && (
+                          <p className="mt-0.5 text-[11px] text-slate-500">{todayLog.check_out_address}</p>
+                        )}
+                        {todayLog.work_out_note && (
+                          <p className="mt-1 text-[11px] italic text-slate-600">
+                            Summary: {todayLog.work_out_note}
+                          </p>
+                        )}
+                        {todayLog.check_out_lat && todayLog.check_out_lng && (
+                          <div className="mt-2 flex items-center gap-2">
+                            <a
+                              href={`https://www.google.com/maps?q=${todayLog.check_out_lat},${todayLog.check_out_lng}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:underline"
+                            >
+                              <span>GPS: {todayLog.check_out_lat}, {todayLog.check_out_lng}</span>
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -1131,6 +1626,261 @@ export default function DashboardPage() {
           </div>
         </form>
       </Modal>
+
+      {/* End Task Modal */}
+      <Modal
+        open={endTaskModalOpen}
+        onClose={() => setEndTaskModalOpen(false)}
+        title="End Current Task / Complete Work"
+        description="Records your task completion at this location and updates your daily timeline."
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleConfirmEndTask} className="space-y-4">
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs">
+            <p className="font-semibold text-slate-900">{currentDest}</p>
+            {currentCustName && (
+              <p className="mt-0.5 text-slate-700">
+                Contact: <span className="font-medium">{currentCustName}</span>
+                {currentCustPhone && ` (${currentCustPhone})`}
+              </p>
+            )}
+            {currentCustAddress && (
+              <p className="mt-0.5 text-[11px] text-slate-500">{currentCustAddress}</p>
+            )}
+            <div className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>Location and current GPS will be recorded on completion</span>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Work summary / Completion remarks (optional)
+            </label>
+            <textarea
+              rows={3}
+              value={endTaskRemarks}
+              onChange={(e) => setEndTaskRemarks(e.target.value)}
+              placeholder="e.g. Work completed, client sign-off received, handed over deliverables"
+              className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setEndTaskModalOpen(false)}
+              className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-amber-600 disabled:opacity-60"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>{submitting ? 'Ending task...' : 'Confirm & End Task'}</span>
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Locate & Start Next Task Modal */}
+      <Modal
+        open={nextTaskModalOpen}
+        onClose={() => setNextTaskModalOpen(false)}
+        title="📍 Start Next Task / Office Visit"
+        description="Your live GPS location was detected. Enter the destination or customer details for your next visit."
+      >
+        <form onSubmit={handleConfirmNextTask} className="space-y-3.5">
+          {nextTaskForm.resolvedAddress && (
+            <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-xs">
+              <span className="font-semibold text-blue-900">📍 Live GPS Detected:</span>
+              <p className="mt-0.5 text-blue-800">{nextTaskForm.resolvedAddress}</p>
+              <p className="mt-0.5 text-[11px] text-blue-600">
+                Coords: {nextTaskForm.lat}, {nextTaskForm.lng}
+              </p>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Visit Status</label>
+            <select
+              value={nextTaskForm.visitType}
+              onChange={(e) => setNextTaskForm({ ...nextTaskForm, visitType: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+            >
+              <option value="heading_to">Heading to next location / client site</option>
+              <option value="arrived">Arrived at next location / office</option>
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium text-slate-700">
+                Contact Person Name
+              </label>
+              <input
+                type="text"
+                required
+                value={nextTaskForm.customerName}
+                onChange={(e) => setNextTaskForm({ ...nextTaskForm, customerName: e.target.value })}
+                placeholder="e.g. Ramesh Gupta"
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700">
+                Contact Number
+              </label>
+              <input
+                type="tel"
+                required
+                value={nextTaskForm.customerPhone}
+                onChange={(e) => setNextTaskForm({ ...nextTaskForm, customerPhone: e.target.value })}
+                placeholder="e.g. +91 98102 33445"
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs tabular-nums text-slate-900 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Next Destination / Office Name (Where to go)
+            </label>
+            <input
+              type="text"
+              required
+              value={nextTaskForm.destinationName}
+              onChange={(e) => setNextTaskForm({ ...nextTaskForm, destinationName: e.target.value })}
+              placeholder="e.g. Stellar IT Park — Sector 62, Noida"
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Full Visit Address
+            </label>
+            <input
+              type="text"
+              required
+              value={nextTaskForm.customerAddress}
+              onChange={(e) => setNextTaskForm({ ...nextTaskForm, customerAddress: e.target.value })}
+              placeholder="e.g. Plot C-24, Stellar IT Park, Sector 62, Noida"
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Purpose / Task Description</label>
+            <input
+              type="text"
+              value={nextTaskForm.purpose}
+              onChange={(e) => setNextTaskForm({ ...nextTaskForm, purpose: e.target.value })}
+              placeholder="e.g. Second client meeting, maintenance, inspection"
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-700">GPS Coordinates</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={locating}
+                  onClick={() =>
+                    captureBrowserGps((g) =>
+                      setNextTaskForm((prev) => ({ ...prev, lat: String(g.lat), lng: String(g.lng) }))
+                    )
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <Crosshair className="h-3 w-3" />
+                  <span>{locating ? 'Locating...' : 'Refresh GPS'}</span>
+                </button>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const p = PRESET_LOCATIONS.find((x) => x.label === e.target.value);
+                    if (p) {
+                      setNextTaskForm((prev) => ({
+                        ...prev,
+                        destinationName: prev.destinationName || p.label,
+                        customerAddress: prev.customerAddress || p.address,
+                        lat: String(p.lat),
+                        lng: String(p.lng),
+                      }));
+                    }
+                  }}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600"
+                >
+                  <option value="">Demo preset...</option>
+                  {PRESET_LOCATIONS.map((p) => (
+                    <option key={p.label} value={p.label}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="number"
+                step="any"
+                required
+                value={nextTaskForm.lat}
+                onChange={(e) => setNextTaskForm({ ...nextTaskForm, lat: e.target.value })}
+                placeholder="Latitude"
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs tabular-nums text-slate-900"
+              />
+              <input
+                type="number"
+                step="any"
+                required
+                value={nextTaskForm.lng}
+                onChange={(e) => setNextTaskForm({ ...nextTaskForm, lng: e.target.value })}
+                placeholder="Longitude"
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs tabular-nums text-slate-900"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setNextTaskModalOpen(false)}
+              className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{submitting ? 'Starting...' : 'Start Next Task'}</span>
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Interactive Map Modal */}
+      {mapModalOpen && todayLog && (
+        <AttendanceMapModal
+          record={{
+            ...todayLog,
+            stops,
+            user_name: user?.name,
+            employee_code: user?.employee_code,
+          }}
+          onClose={() => setMapModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import express from 'express';
 import { db, getSettingsMap } from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { formatLocalDate } from '../utils/date.js';
-import { isValidCoord } from '../utils/geo.js';
+import { isValidCoord, reverseGeocode } from '../utils/geo.js';
 
 const router = express.Router();
 
@@ -118,7 +118,7 @@ router.get('/live', authenticate, requireRole('admin'), (req, res) => {
   });
 });
 
-router.post('/visit', authenticate, (req, res) => {
+router.post('/visit', authenticate, async (req, res) => {
   const {
     visitType = 'heading_to',
     destinationName,
@@ -136,21 +136,6 @@ router.post('/visit', authenticate, (req, res) => {
     return res.status(400).json({ error: 'Invalid visit checkpoint type' });
   }
 
-  if (
-    !String(destinationName || '').trim() ||
-    !String(customerName || '').trim() ||
-    !String(customerPhone || '').trim() ||
-    !String(customerAddress || '').trim()
-  ) {
-    return res.status(400).json({
-      error: 'Person name, contact number, address, and customer location are required',
-    });
-  }
-
-  if (!isValidCoord(latitude, longitude)) {
-    return res.status(400).json({ error: 'Valid GPS coordinates (latitude and longitude) are required' });
-  }
-
   const todayStr = formatLocalDate(new Date());
   const att = db
     .prepare('SELECT * FROM attendance_logs WHERE user_id = ? AND work_date = ?')
@@ -164,11 +149,45 @@ router.post('/visit', authenticate, (req, res) => {
     return res.status(400).json({ error: 'Your shift has already ended for today' });
   }
 
+  let dest = String(destinationName || '').trim();
+  let cleanName = String(customerName || '').trim();
+  let cleanPhone = String(customerPhone || '').trim();
+  let cleanAddress = String(customerAddress || '').trim();
+
+  // If any fields are empty (e.g. End Task or quick update), fallback to latest stop or attendance log details
+  if (!dest || !cleanName || !cleanPhone || !cleanAddress) {
+    const lastStop = db
+      .prepare(`SELECT * FROM field_locations WHERE attendance_id = ? ORDER BY id DESC LIMIT 1`)
+      .get(att.id);
+
+    if (!dest) dest = lastStop?.destination_name || att.planned_destination || 'Office / Site';
+    if (!cleanName) cleanName = lastStop?.customer_name || att.customer_name || req.user.name;
+    if (!cleanPhone) cleanPhone = lastStop?.customer_phone || att.customer_phone || req.user.phone || '—';
+    if (!cleanAddress) cleanAddress = lastStop?.customer_address || att.customer_address || att.check_in_address || dest;
+  }
+
+  // Auto reverse-geocode if coordinates are provided and address is missing or generic
+  if (isValidCoord(latitude, longitude) && (!cleanAddress || cleanAddress === 'Office / Site')) {
+    try {
+      const geoAddr = await reverseGeocode(latitude, longitude);
+      if (geoAddr) {
+        cleanAddress = geoAddr;
+        if (!dest || dest === 'Office / Site') dest = geoAddr.split(',')[0];
+      }
+    } catch (_) {}
+  }
+
+  if (!dest || !cleanName || !cleanPhone || !cleanAddress) {
+    return res.status(400).json({
+      error: 'Person name, contact number, address, and customer location are required',
+    });
+  }
+
+  if (!isValidCoord(latitude, longitude)) {
+    return res.status(400).json({ error: 'Valid GPS coordinates (latitude and longitude) are required' });
+  }
+
   const nowIso = new Date().toISOString();
-  const dest = String(destinationName).trim();
-  const cleanName = String(customerName).trim();
-  const cleanPhone = String(customerPhone).trim();
-  const cleanAddress = String(customerAddress).trim();
 
   const saveVisit = db.transaction(() => {
     const resInsert = db
@@ -188,7 +207,7 @@ router.post('/visit', authenticate, (req, res) => {
         cleanName,
         cleanPhone,
         cleanAddress,
-        purpose ? String(purpose).trim() : null,
+        purpose ? String(purpose).trim() : (visitType === 'completed' ? 'Task completed at this location' : null),
         Number(latitude),
         Number(longitude),
         accuracyM ? Math.round(Number(accuracyM)) : null,
