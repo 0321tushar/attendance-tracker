@@ -14,10 +14,10 @@ import {
 import { useAuth } from '../context/AuthContext';
 
 const DEMO_ACCOUNTS = [
+  { role: 'Admin (Gaurav)', name: 'Gaurav Pandey', email: 'pandeygaurav9801@gmail.com', tag: 'Full Admin' },
   { role: 'Field Staff', name: 'Rohan Kapoor', email: 'field@meridian.demo', tag: 'GPS Mandatory' },
   { role: 'Employee', name: 'Rohan Kapoor', email: 'employee@meridian.demo', tag: 'Field Visits' },
   { role: 'Office Staff', name: 'Ananya Verma', email: 'office@meridian.demo', tag: 'Office Staff' },
-  { role: 'Admin', name: 'Aarav Mehta', email: 'admin@meridian.demo', tag: 'All Access' },
 ];
 
 export default function LoginPage() {
