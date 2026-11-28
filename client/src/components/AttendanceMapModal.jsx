@@ -244,7 +244,7 @@ export default function AttendanceMapModal({ record, onClose }) {
             {hasCoords ? (
               <div
                 ref={mapContainerRef}
-                className="h-[360px] w-full rounded-xl border border-slate-200 shadow-inner"
+                className="h-[260px] sm:h-[320px] w-full rounded-xl border border-slate-200 shadow-inner"
               />
             ) : (
               <div className="flex h-56 flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-400">
@@ -333,9 +333,9 @@ export default function AttendanceMapModal({ record, onClose }) {
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 transition"
+            className="rounded-lg bg-slate-900 px-5 py-2 text-xs font-bold text-white hover:bg-slate-800 transition shadow-sm cursor-pointer"
           >
-            Close
+            ✕ Close Window
           </button>
         </div>
       </div>
