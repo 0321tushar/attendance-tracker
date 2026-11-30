@@ -1,7 +1,7 @@
 import express from 'express';
 import { db, getSettingsMap } from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
-import { formatLocalDate } from '../utils/date.js';
+import { determineCheckInStatus, formatLocalDate } from '../utils/date.js';
 import { isValidCoord, reverseGeocode } from '../utils/geo.js';
 
 const router = express.Router();
@@ -119,154 +119,187 @@ router.get('/live', authenticate, requireRole('admin'), (req, res) => {
 });
 
 router.post('/visit', authenticate, async (req, res) => {
-  const {
-    visitType = 'heading_to',
-    destinationName,
-    customerName,
-    customerPhone,
-    customerAddress,
-    purpose,
-    latitude,
-    longitude,
-    accuracyM,
-  } = req.body || {};
+  try {
+    const {
+      visitType = 'heading_to',
+      destinationName,
+      customerName,
+      customerPhone,
+      customerAddress,
+      purpose,
+      latitude,
+      longitude,
+      accuracyM,
+    } = req.body || {};
 
-  const allowed = ['heading_to', 'arrived', 'completed', 'checkpoint'];
-  if (!allowed.includes(visitType)) {
-    return res.status(400).json({ error: 'Invalid visit checkpoint type' });
-  }
-
-  const todayStr = formatLocalDate(new Date());
-  let att = db
-    .prepare('SELECT * FROM attendance_logs WHERE user_id = ? AND work_date = ?')
-    .get(req.user.id, todayStr);
-
-  // If no attendance record found for today (e.g. serverless container restart or auto-punched session),
-  // auto-create or restore attendance record so field visit / End Task is NEVER blocked!
-  if (!att || !att.check_in_at) {
-    try {
-      const nowIso = new Date().toISOString();
-      const settings = getSettingsMap();
-      const status = determineCheckInStatus(new Date(), settings.shift_start, settings.grace_minutes);
-      const res = db.prepare(`
-        INSERT INTO attendance_logs (
-          user_id, work_date, work_mode, planned_destination,
-          check_in_at, check_in_lat, check_in_lng, check_in_address,
-          status
-        ) VALUES (?, ?, 'field', ?, ?, ?, ?, ?, ?)
-      `).run(
-        req.user.id,
-        todayStr,
-        destinationName || 'Field Location',
-        nowIso,
-        Number(latitude) || 28.618,
-        Number(longitude) || 77.378,
-        customerAddress || 'Field Site',
-        status
-      );
-      att = db.prepare('SELECT * FROM attendance_logs WHERE id = ?').get(res.lastInsertRowid);
-    } catch (_) {
-      att = db
-        .prepare('SELECT * FROM attendance_logs WHERE user_id = ? AND work_date = ?')
-        .get(req.user.id, todayStr);
+    const allowed = ['heading_to', 'arrived', 'completed', 'checkpoint'];
+    if (!allowed.includes(visitType)) {
+      return res.status(400).json({ error: 'Invalid visit checkpoint type' });
     }
-  }
 
-  // If attendance log had check_out_at, clear check_out_at so the user can continue their tasks seamlessly
-  if (att && att.check_out_at) {
-    try {
-      db.prepare('UPDATE attendance_logs SET check_out_at = null, work_out_note = null WHERE id = ?').run(att.id);
-      att.check_out_at = null;
-    } catch (_) {}
-  }
+    const todayStr = formatLocalDate(new Date());
+    let att = db
+      .prepare('SELECT * FROM attendance_logs WHERE user_id = ? AND work_date = ?')
+      .get(req.user.id, todayStr);
 
-  let dest = String(destinationName || '').trim();
-  let cleanName = String(customerName || '').trim();
-  let cleanPhone = String(customerPhone || '').trim();
-  let cleanAddress = String(customerAddress || '').trim();
-
-  // If any fields are empty (e.g. End Task or quick update), fallback to latest stop or attendance log details
-  if (!dest || !cleanName || !cleanPhone || !cleanAddress) {
-    const lastStop = db
-      .prepare(`SELECT * FROM field_locations WHERE attendance_id = ? ORDER BY id DESC LIMIT 1`)
-      .get(att?.id);
-
-    if (!dest) dest = lastStop?.destination_name || att?.planned_destination || 'Office / Site';
-    if (!cleanName) cleanName = lastStop?.customer_name || att?.customer_name || req.user.name || 'Site Contact';
-    if (!cleanPhone) cleanPhone = lastStop?.customer_phone || att?.customer_phone || req.user.phone || '—';
-    if (!cleanAddress) cleanAddress = lastStop?.customer_address || att?.customer_address || att?.check_in_address || dest;
-  }
-
-  if (!dest) dest = 'Current Site / Office';
-  if (!cleanName) cleanName = req.user.name || 'Site Contact';
-  if (!cleanPhone) cleanPhone = req.user.phone || '—';
-  if (!cleanAddress) cleanAddress = dest;
-
-  // Auto reverse-geocode if coordinates are provided and address is missing or generic
-  if (isValidCoord(latitude, longitude) && (!cleanAddress || cleanAddress === 'Office / Site')) {
-    try {
-      const geoAddr = await reverseGeocode(latitude, longitude);
-      if (geoAddr) {
-        cleanAddress = geoAddr;
-        if (!dest || dest === 'Office / Site') dest = geoAddr.split(',')[0];
+    // If no attendance record found for today (e.g. serverless container restart or auto-punched session),
+    // auto-create or restore attendance record so field visit / Clock Out of Office is NEVER blocked!
+    if (!att || !att.check_in_at) {
+      try {
+        const nowIso = new Date().toISOString();
+        const settings = getSettingsMap();
+        const status = determineCheckInStatus(new Date(), settings.shift_start, settings.grace_minutes);
+        if (!att) {
+          const insertRes = db.prepare(`
+            INSERT INTO attendance_logs (
+              user_id, work_date, work_mode, planned_destination,
+              check_in_at, check_in_lat, check_in_lng, check_in_address,
+              status
+            ) VALUES (?, ?, 'field', ?, ?, ?, ?, ?, ?)
+          `).run(
+            req.user.id,
+            todayStr,
+            destinationName || 'Field Location',
+            nowIso,
+            Number(latitude) || 28.618,
+            Number(longitude) || 77.378,
+            customerAddress || 'Field Site',
+            status
+          );
+          att = db.prepare('SELECT * FROM attendance_logs WHERE id = ?').get(insertRes.lastInsertRowid);
+        } else {
+          db.prepare(`
+            UPDATE attendance_logs
+            SET work_mode = 'field',
+                planned_destination = COALESCE(planned_destination, ?),
+                check_in_at = ?,
+                check_in_lat = COALESCE(check_in_lat, ?),
+                check_in_lng = COALESCE(check_in_lng, ?),
+                check_in_address = COALESCE(check_in_address, ?),
+                status = ?
+            WHERE id = ?
+          `).run(
+            destinationName || 'Field Location',
+            nowIso,
+            Number(latitude) || 28.618,
+            Number(longitude) || 77.378,
+            customerAddress || 'Field Site',
+            status,
+            att.id
+          );
+          att = db.prepare('SELECT * FROM attendance_logs WHERE id = ?').get(att.id);
+        }
+      } catch (err) {
+        console.error('Auto-restore attendance failed:', err.message);
+        att = db
+          .prepare('SELECT * FROM attendance_logs WHERE user_id = ? AND work_date = ?')
+          .get(req.user.id, todayStr);
       }
-    } catch (_) {}
-  }
+    }
 
-  if (!dest || !cleanName || !cleanPhone || !cleanAddress) {
-    return res.status(400).json({
-      error: 'Person name, contact number, address, and customer location are required',
+    if (!att || !att.id) {
+      return res.status(400).json({ error: 'Please clock in to start your shift first.' });
+    }
+
+    // If attendance log had check_out_at, clear check_out_at so the user can continue their tasks seamlessly
+    if (att.check_out_at) {
+      try {
+        db.prepare('UPDATE attendance_logs SET check_out_at = null, work_out_note = null WHERE id = ?').run(att.id);
+        att.check_out_at = null;
+      } catch (_) {}
+    }
+
+    let dest = String(destinationName || '').trim();
+    let cleanName = String(customerName || '').trim();
+    let cleanPhone = String(customerPhone || '').trim();
+    let cleanAddress = String(customerAddress || '').trim();
+
+    // If any fields are empty (e.g. Clock Out of Office or quick update), fallback to latest stop or attendance log details
+    if (!dest || !cleanName || !cleanPhone || !cleanAddress) {
+      const lastStop = att.id
+        ? db.prepare(`SELECT * FROM field_locations WHERE attendance_id = ? ORDER BY id DESC LIMIT 1`).get(att.id)
+        : null;
+
+      if (!dest) dest = lastStop?.destination_name || att?.planned_destination || 'Office / Site';
+      if (!cleanName) cleanName = lastStop?.customer_name || att?.customer_name || req.user.name || 'Site Contact';
+      if (!cleanPhone) cleanPhone = lastStop?.customer_phone || att?.customer_phone || req.user.phone || '—';
+      if (!cleanAddress) cleanAddress = lastStop?.customer_address || att?.customer_address || att?.check_in_address || dest;
+    }
+
+    if (!dest) dest = 'Current Site / Office';
+    if (!cleanName) cleanName = req.user.name || 'Site Contact';
+    if (!cleanPhone) cleanPhone = req.user.phone || '—';
+    if (!cleanAddress) cleanAddress = dest;
+
+    // Auto reverse-geocode if coordinates are provided and address is missing or generic
+    if (isValidCoord(latitude, longitude) && (!cleanAddress || cleanAddress === 'Office / Site')) {
+      try {
+        const geoAddr = await reverseGeocode(latitude, longitude);
+        if (geoAddr) {
+          cleanAddress = geoAddr;
+          if (!dest || dest === 'Office / Site') dest = geoAddr.split(',')[0];
+        }
+      } catch (_) {}
+    }
+
+    if (!dest || !cleanName || !cleanPhone || !cleanAddress) {
+      return res.status(400).json({
+        error: 'Person name, contact number, address, and customer location are required',
+      });
+    }
+
+    if (!isValidCoord(latitude, longitude)) {
+      return res.status(400).json({ error: 'Valid GPS coordinates (latitude and longitude) are required' });
+    }
+
+    const nowIso = new Date().toISOString();
+
+    const saveVisit = db.transaction(() => {
+      const resInsert = db
+        .prepare(`
+          INSERT INTO field_locations (
+            user_id, attendance_id, work_date, visit_type,
+            destination_name, customer_name, customer_phone, customer_address,
+            purpose, latitude, longitude, accuracy_m, recorded_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          req.user.id,
+          att.id,
+          todayStr,
+          visitType,
+          dest,
+          cleanName,
+          cleanPhone,
+          cleanAddress,
+          purpose ? String(purpose).trim() : (visitType === 'completed' ? 'Task completed at this location' : null),
+          Number(latitude),
+          Number(longitude),
+          accuracyM ? Math.round(Number(accuracyM)) : null,
+          nowIso
+        );
+
+      db.prepare(`
+        UPDATE attendance_logs
+        SET work_mode = 'field',
+            planned_destination = ?,
+            customer_name = ?,
+            customer_phone = ?,
+            customer_address = ?,
+            updated_at = datetime('now')
+        WHERE id = ?
+      `).run(dest, cleanName, cleanPhone, cleanAddress, att.id);
+
+      return resInsert.lastInsertRowid;
     });
+
+    const stopId = saveVisit();
+    const stop = db.prepare('SELECT * FROM field_locations WHERE id = ?').get(stopId);
+    res.status(201).json({ stop });
+  } catch (err) {
+    console.error('Error in POST /locations/visit:', err);
+    res.status(500).json({ error: err.message || 'Failed to record office visit / clock out' });
   }
-
-  if (!isValidCoord(latitude, longitude)) {
-    return res.status(400).json({ error: 'Valid GPS coordinates (latitude and longitude) are required' });
-  }
-
-  const nowIso = new Date().toISOString();
-
-  const saveVisit = db.transaction(() => {
-    const resInsert = db
-      .prepare(`
-        INSERT INTO field_locations (
-          user_id, attendance_id, work_date, visit_type,
-          destination_name, customer_name, customer_phone, customer_address,
-          purpose, latitude, longitude, accuracy_m, recorded_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `)
-      .run(
-        req.user.id,
-        att.id,
-        todayStr,
-        visitType,
-        dest,
-        cleanName,
-        cleanPhone,
-        cleanAddress,
-        purpose ? String(purpose).trim() : (visitType === 'completed' ? 'Task completed at this location' : null),
-        Number(latitude),
-        Number(longitude),
-        accuracyM ? Math.round(Number(accuracyM)) : null,
-        nowIso
-      );
-
-    db.prepare(`
-      UPDATE attendance_logs
-      SET work_mode = 'field',
-          planned_destination = ?,
-          customer_name = ?,
-          customer_phone = ?,
-          customer_address = ?,
-          updated_at = datetime('now')
-      WHERE id = ?
-    `).run(dest, cleanName, cleanPhone, cleanAddress, att.id);
-
-    return resInsert.lastInsertRowid;
-  });
-
-  const stopId = saveVisit();
-  const stop = db.prepare('SELECT * FROM field_locations WHERE id = ?').get(stopId);
-  res.status(201).json({ stop });
 });
 
 router.get('/trail', authenticate, (req, res) => {
