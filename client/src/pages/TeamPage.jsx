@@ -41,6 +41,7 @@ export default function TeamPage() {
     office_lat: settings?.office_lat || '28.6315',
     office_lng: settings?.office_lng || '77.2167',
     office_radius_m: settings?.office_radius_m || '500',
+    fuel_rate_per_km: settings?.fuel_rate_per_km || '6',
   });
 
   useEffect(() => {
@@ -53,6 +54,7 @@ export default function TeamPage() {
       office_lat: settings.office_lat || '28.6315',
       office_lng: settings.office_lng || '77.2167',
       office_radius_m: settings.office_radius_m || '500',
+      fuel_rate_per_km: settings.fuel_rate_per_km || '6',
     });
   }, [settings]);
 
@@ -439,6 +441,21 @@ export default function TeamPage() {
                     className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs tabular-nums text-slate-900"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600">
+                  Petrol / Travel Allowance Rate (₹ per KM)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={200}
+                  step="0.5"
+                  required
+                  value={policy.fuel_rate_per_km}
+                  onChange={(e) => setPolicy({ ...policy, fuel_rate_per_km: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs tabular-nums text-slate-900"
+                />
               </div>
             </div>
 

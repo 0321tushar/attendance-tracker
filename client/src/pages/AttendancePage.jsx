@@ -99,6 +99,8 @@ export default function AttendancePage() {
         ...detailRes.log,
         stops: detailRes.stops || [],
         totalDistanceKm: detailRes.totalDistanceKm ?? row.distance_km ?? 0,
+        travelAllowance: detailRes.travelAllowance ?? row.travel_allowance ?? 0,
+        fuelRatePerKm: detailRes.fuelRatePerKm ?? row.fuel_rate_per_km ?? 6,
         timeline: detailRes.timeline || [],
         officeSessions: detailRes.officeSessions || [],
       });
@@ -326,9 +328,14 @@ export default function AttendancePage() {
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums font-semibold text-slate-700">
                       {row.distance_km > 0 ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-xs text-indigo-700 font-mono">
-                          🚗 {row.distance_km} km
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-xs text-indigo-700 font-mono">
+                            🚗 {row.distance_km} km
+                          </span>
+                          <span className="inline-flex items-center rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                            ₹{row.travel_allowance ?? 0}
+                          </span>
+                        </div>
                       ) : (
                         <span className="text-slate-400 text-xs font-mono">0.0 km</span>
                       )}

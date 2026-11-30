@@ -165,6 +165,8 @@ export default function DashboardPage() {
         ...res.log,
         stops: res.stops || [],
         totalDistanceKm: res.totalDistanceKm ?? row.distance_km ?? 0,
+        travelAllowance: res.travelAllowance ?? row.travel_allowance ?? 0,
+        fuelRatePerKm: res.fuelRatePerKm ?? row.fuel_rate_per_km ?? 6,
         timeline: res.timeline || [],
         officeSessions: res.officeSessions || [],
       });
@@ -1386,9 +1388,14 @@ export default function DashboardPage() {
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums font-semibold text-slate-800">
                       {log.distance_km > 0 ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs text-emerald-800 font-mono">
-                          🚗 {log.distance_km} km
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs text-emerald-800 font-mono">
+                            🚗 {log.distance_km} km
+                          </span>
+                          <span className="inline-flex items-center rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">
+                            ₹{log.travel_allowance ?? 0}
+                          </span>
+                        </div>
                       ) : (
                         <span className="text-slate-400 font-mono text-xs">0.0 km</span>
                       )}

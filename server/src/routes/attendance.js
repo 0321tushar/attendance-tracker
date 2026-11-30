@@ -376,12 +376,15 @@ router.get('/', authenticate, (req, res) => {
     } catch (_) {}
   }
 
+  const fuelRate = Number(getSettingsMap().fuel_rate_per_km || 6);
   const enrichedLogs = logs.map((l) => {
     const s = stopsByAtt[l.id] || [];
     const distKm = calculateRouteDistanceKm(l.check_in_lat, l.check_in_lng, s, l.check_out_lat, l.check_out_lng);
     return {
       ...l,
       distance_km: distKm,
+      travel_allowance: Math.round(distKm * fuelRate),
+      fuel_rate_per_km: fuelRate,
     };
   });
 
@@ -597,13 +600,20 @@ router.get('/:id/detail', authenticate, (req, res) => {
     }
   }
 
+  const fuelRatePerKm = Number(settings.fuel_rate_per_km || 6);
+  const travelAllowance = Math.round(totalDistanceKm * fuelRatePerKm);
+
   res.json({
     log: {
       ...log,
       distance_km: totalDistanceKm,
+      travel_allowance: travelAllowance,
+      fuel_rate_per_km: fuelRatePerKm,
     },
     stops,
     totalDistanceKm,
+    travelAllowance,
+    fuelRatePerKm,
     timeline,
     officeSessions,
   });

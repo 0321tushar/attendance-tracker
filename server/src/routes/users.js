@@ -155,6 +155,7 @@ router.patch('/settings/org', authenticate, requireRole('admin'), (req, res) => 
     office_lat,
     office_lng,
     office_radius_m,
+    fuel_rate_per_km,
   } = req.body || {};
 
   if (org_name?.trim()) setSetting('org_name', org_name.trim());
@@ -164,6 +165,9 @@ router.patch('/settings/org', authenticate, requireRole('admin'), (req, res) => 
   if (Number.isFinite(Number(office_lat))) setSetting('office_lat', Number(office_lat));
   if (Number.isFinite(Number(office_lng))) setSetting('office_lng', Number(office_lng));
   if (office_radius_m !== undefined) setSetting('office_radius_m', Math.max(50, Math.min(10000, Number(office_radius_m) || 500)));
+  if (fuel_rate_per_km !== undefined && Number.isFinite(Number(fuel_rate_per_km))) {
+    setSetting('fuel_rate_per_km', Math.max(0, Math.min(200, Number(fuel_rate_per_km))));
+  }
 
   res.json({ settings: getSettingsMap() });
 });

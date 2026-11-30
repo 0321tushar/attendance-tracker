@@ -230,6 +230,7 @@ export function getSettingsMap() {
     office_lat: process.env.OFFICE_LAT || '28.6315',
     office_lng: process.env.OFFICE_LNG || '77.2167',
     office_radius_m: process.env.OFFICE_RADIUS_M || '500',
+    fuel_rate_per_km: process.env.FUEL_RATE_PER_KM || '6',
   };
   for (const row of rows) {
     map[row.key] = row.value;

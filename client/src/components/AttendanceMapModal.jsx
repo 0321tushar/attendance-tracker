@@ -17,6 +17,8 @@ export default function AttendanceMapModal({ record, onClose }) {
     (record?.stops && record.stops.length > 0);
 
   const totalKm = Number(record?.totalDistanceKm || record?.distance_km || 0).toFixed(1);
+  const fuelRate = Number(record?.fuelRatePerKm ?? record?.fuel_rate_per_km ?? 6);
+  const travelAllowance = record?.travelAllowance ?? record?.travel_allowance ?? Math.round(Number(totalKm) * fuelRate);
 
   useEffect(() => {
     if (!record || activeTab !== 'map' || !mapContainerRef.current || mapInstanceRef.current) return;
@@ -197,9 +199,14 @@ export default function AttendanceMapModal({ record, onClose }) {
             </div>
             <p className="mt-1 text-base font-bold text-slate-900">
               {totalKm} <span className="text-xs font-normal text-slate-500">km</span>
+              {Number(totalKm) > 0 && (
+                <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-bold text-emerald-700">
+                  ₹{travelAllowance}
+                </span>
+              )}
             </p>
             <p className="text-[10px] text-slate-400">
-              {Number(totalKm) > 0 ? 'GPS Haversine route' : 'Single location (No travel)'}
+              {Number(totalKm) > 0 ? `Allowance @ ₹${fuelRate}/km` : 'Single location (No travel)'}
             </p>
           </div>
 
