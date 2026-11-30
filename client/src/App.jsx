@@ -6,6 +6,7 @@ import DashboardPage from './pages/DashboardPage';
 import LiveMapPage from './pages/LiveMapPage';
 import AttendancePage from './pages/AttendancePage';
 import TeamPage from './pages/TeamPage';
+import DevWatermark from './components/DevWatermark';
 
 function RequireAuth({ children, roles }) {
   const { user, loading } = useAuth();
@@ -33,6 +34,7 @@ export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <DevWatermark />
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route
