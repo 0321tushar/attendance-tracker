@@ -14,6 +14,7 @@ import {
   ShieldAlert 
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import InstallAppButton from '../components/InstallAppButton';
 
 const DEMO_ACCOUNTS = [
   { role: 'Admin (Gaurav)', name: 'Gaurav Pandey', email: 'pandeygaurav9801@gmail.com', tag: 'Full Admin' },
@@ -226,14 +227,17 @@ export default function LoginPage() {
 
       <div className="mx-auto w-full max-w-md">
         {/* App Logo */}
-        <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
-            <MapPin className="h-5 w-5 text-indigo-400" />
+        <div className="mb-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
+              <MapPin className="h-5 w-5 text-indigo-400" />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold tracking-tight text-slate-900">TrackDesk Pro</h1>
+              <p className="text-xs text-slate-500">Field Employee Attendance &amp; GPS Portal</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-lg font-bold tracking-tight text-slate-900">TrackDesk Pro</h1>
-            <p className="text-xs text-slate-500">Field Employee Attendance &amp; GPS Portal</p>
-          </div>
+          <InstallAppButton compact />
         </div>
 
         {/* Main Card */}

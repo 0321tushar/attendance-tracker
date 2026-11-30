@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getInitials } from '../lib/format';
+import InstallAppButton from './InstallAppButton';
 
 const NAV_ITEMS = [
   { to: '/', label: 'My Shift & Overview', icon: Compass, roles: ['admin', 'employee'] },
@@ -92,6 +93,9 @@ export default function Layout() {
               {user?.role} · {user?.work_type}
             </p>
           </div>
+        </div>
+        <div className="mb-2">
+          <InstallAppButton />
         </div>
         <button
           type="button"
