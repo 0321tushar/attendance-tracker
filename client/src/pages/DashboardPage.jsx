@@ -135,6 +135,15 @@ export default function DashboardPage() {
   const [selectedDetailRecord, setSelectedDetailRecord] = useState(null);
   const [loadingDetailId, setLoadingDetailId] = useState(null);
 
+  // Leave / Half-Day request state
+  const [myLeaves, setMyLeaves] = useState([]);
+  const [leaveModalOpen, setLeaveModalOpen] = useState(false);
+  const [leaveForm, setLeaveForm] = useState({
+    leaveDate: formatDateInput(),
+    leaveType: 'full_day',
+    reason: '',
+  });
+
   const loadAll = useCallback(async () => {
     try {
       const todayRes = await apiFetch('/attendance/today');
@@ -143,6 +152,11 @@ export default function DashboardPage() {
       try {
         const histRes = await apiFetch(`/attendance?startDate=${addDaysInput(formatDateInput(), -14)}&endDate=${formatDateInput()}`);
         setRecentLogs(histRes.logs || []);
+      } catch (_) {}
+
+      try {
+        const leaveRes = await apiFetch('/leaves');
+        setMyLeaves(leaveRes.leaves || []);
       } catch (_) {}
 
       if (isPrivileged) {
@@ -174,6 +188,26 @@ export default function DashboardPage() {
       setSelectedDetailRecord(row);
     } finally {
       setLoadingDetailId(null);
+    }
+  };
+
+  const handleSubmitLeave = async (e) => {
+    e.preventDefault();
+    setFeedback(null);
+    setSubmitting(true);
+    try {
+      await apiFetch('/leaves', {
+        method: 'POST',
+        body: JSON.stringify(leaveForm),
+      });
+      setLeaveModalOpen(false);
+      setLeaveForm({ leaveDate: formatDateInput(), leaveType: 'full_day', reason: '' });
+      setFeedback({ type: 'success', text: 'Leave / Half-Day request submitted for Admin approval.' });
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message });
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -1330,13 +1364,23 @@ export default function DashboardPage() {
               Daily status for past 14 days. Click on any <span className="font-semibold text-emerald-700">Present</span> badge to view that day&apos;s full working hours, KM distance &amp; journey route!
             </p>
           </div>
-          <Link
-            to="/attendance"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
-          >
-            <span>Full Report &amp; Filters</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setLeaveModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Apply Leave / Half-Day</span>
+            </button>
+            <Link
+              to="/attendance"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+            >
+              <span>Full Report &amp; Filters</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </div>
 
         <div className="mt-4 overflow-x-auto">
@@ -1420,6 +1464,44 @@ export default function DashboardPage() {
             </tbody>
           </table>
         </div>
+
+        {myLeaves.length > 0 && (
+          <div className="mt-5 border-t border-slate-100 pt-4">
+            <p className="text-xs font-bold text-slate-800 mb-2.5">My Leave &amp; Half-Day Requests</p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {myLeaves.slice(0, 6).map((lv) => (
+                <div
+                  key={lv.id}
+                  className="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900">
+                      {formatReadableDate(lv.leave_date)} ·{' '}
+                      <span className="text-indigo-700">
+                        {lv.leave_type === 'half_day' ? 'Half Day' : 'Full Day'}
+                      </span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-600 truncate">{lv.reason}</p>
+                    {lv.review_note && (
+                      <p className="mt-0.5 text-[10px] text-slate-400 truncate">Note: {lv.review_note}</p>
+                    )}
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                      lv.status === 'approved'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : lv.status === 'rejected'
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {lv.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Admin / Manager Team Snapshot */}
@@ -2042,6 +2124,66 @@ export default function DashboardPage() {
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{submitting ? 'Starting...' : 'Start 2nd Office Work'}</span>
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Apply Leave / Half-Day Modal */}
+      <Modal
+        open={leaveModalOpen}
+        onClose={() => setLeaveModalOpen(false)}
+        title="Apply Leave / Half-Day"
+        description="Submit a leave or half-day request for Admin approval."
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleSubmitLeave} className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Leave Date</label>
+            <input
+              type="date"
+              required
+              value={leaveForm.leaveDate}
+              onChange={(e) => setLeaveForm({ ...leaveForm, leaveDate: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Leave Type</label>
+            <select
+              value={leaveForm.leaveType}
+              onChange={(e) => setLeaveForm({ ...leaveForm, leaveType: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+            >
+              <option value="full_day">Full Day Leave (Absent)</option>
+              <option value="half_day">Half Day</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Reason</label>
+            <textarea
+              rows={3}
+              required
+              value={leaveForm.reason}
+              onChange={(e) => setLeaveForm({ ...leaveForm, reason: e.target.value })}
+              placeholder="e.g. Medical appointment, family work"
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setLeaveModalOpen(false)}
+              className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+            >
+              {submitting ? 'Submitting...' : 'Submit Request'}
             </button>
           </div>
         </form>

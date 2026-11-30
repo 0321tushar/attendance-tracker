@@ -125,6 +125,21 @@ export function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_attendance_user_date ON attendance_logs(user_id, work_date);
     CREATE INDEX IF NOT EXISTS idx_field_loc_user_date ON field_locations(user_id, work_date);
     CREATE INDEX IF NOT EXISTS idx_field_loc_att ON field_locations(attendance_id);
+
+    CREATE TABLE IF NOT EXISTS leave_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      leave_date TEXT NOT NULL,
+      leave_type TEXT NOT NULL DEFAULT 'full_day' CHECK(leave_type IN ('full_day', 'half_day')),
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+      reviewed_by INTEGER REFERENCES users(id),
+      review_note TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_leave_req_user_date ON leave_requests(user_id, leave_date);
   `);
 
   ensureColumn('attendance_logs', 'customer_name', 'TEXT');

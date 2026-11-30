@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Download, MapPin, Printer, Search } from 'lucide-react';
+import { CheckCircle2, Download, MapPin, Printer, Search, XCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, downloadAuthorizedCsv } from '../lib/api';
 import {
@@ -36,6 +36,10 @@ export default function AttendancePage() {
   const [mapModalRecord, setMapModalRecord] = useState(null);
   const [loadingMapId, setLoadingMapId] = useState(null);
 
+  // Leave Requests State (Admin approval)
+  const [leaves, setLeaves] = useState([]);
+  const [decidingLeaveId, setDecidingLeaveId] = useState(null);
+
   const buildQs = useCallback(() => {
     const params = new URLSearchParams({
       startDate,
@@ -66,6 +70,13 @@ export default function AttendancePage() {
     loadLogs();
   }, [loadLogs]);
 
+  const loadLeaves = useCallback(() => {
+    if (!isPrivileged) return;
+    apiFetch('/leaves')
+      .then((res) => setLeaves(res.leaves || []))
+      .catch(() => {});
+  }, [isPrivileged]);
+
   useEffect(() => {
     if (!isPrivileged) return;
     apiFetch('/users')
@@ -74,7 +85,24 @@ export default function AttendancePage() {
         setStaffList(res.users || []);
       })
       .catch(() => {});
-  }, [isPrivileged]);
+    loadLeaves();
+  }, [isPrivileged, loadLeaves]);
+
+  const handleLeaveDecision = async (leaveId, decision) => {
+    setDecidingLeaveId(leaveId);
+    try {
+      await apiFetch(`/leaves/${leaveId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: decision }),
+      });
+      loadLeaves();
+      loadLogs();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setDecidingLeaveId(null);
+    }
+  };
 
   const handleExportCsv = async () => {
     setExporting(true);
@@ -156,6 +184,68 @@ export default function AttendancePage() {
       {error && (
         <div className="no-print rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700">
           {error}
+        </div>
+      )}
+
+      {isPrivileged && leaves.length > 0 && (
+        <div className="no-print rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-xs font-bold uppercase tracking-wide text-slate-800">
+              Leave &amp; Half-Day Requests ({leaves.filter((l) => l.status === 'pending').length} Pending)
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+            {leaves.slice(0, 6).map((lv) => (
+              <div
+                key={lv.id}
+                className="flex flex-col justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3 text-xs"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-900">{lv.user_name}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        lv.status === 'approved'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : lv.status === 'rejected'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {lv.status}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] font-medium text-indigo-700">
+                    {formatReadableDate(lv.leave_date)} · {lv.leave_type === 'half_day' ? 'Half Day' : 'Full Day'}
+                  </p>
+                  <p className="mt-1 text-[11px] text-slate-600">{lv.reason}</p>
+                </div>
+
+                {lv.status === 'pending' && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={decidingLeaveId === lv.id}
+                      onClick={() => handleLeaveDecision(lv.id, 'approved')}
+                      className="flex-1 inline-flex items-center justify-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Approve</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={decidingLeaveId === lv.id}
+                      onClick={() => handleLeaveDecision(lv.id, 'rejected')}
+                      className="flex-1 inline-flex items-center justify-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      <span>Reject</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

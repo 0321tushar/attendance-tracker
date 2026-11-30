@@ -11,6 +11,7 @@ import authRoutes from './routes/auth.js';
 import attendanceRoutes from './routes/attendance.js';
 import locationRoutes from './routes/locations.js';
 import userRoutes from './routes/users.js';
+import leaveRoutes from './routes/leaves.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -36,6 +37,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/locations', locationRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/leaves', leaveRoutes);
 
 // In production standalone mode, serve client dist if available
 const clientDistPath = path.resolve(__dirname, '../../client/dist');
