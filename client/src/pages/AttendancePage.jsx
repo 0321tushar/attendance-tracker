@@ -98,6 +98,9 @@ export default function AttendancePage() {
         ...row,
         ...detailRes.log,
         stops: detailRes.stops || [],
+        totalDistanceKm: detailRes.totalDistanceKm ?? row.distance_km ?? 0,
+        timeline: detailRes.timeline || [],
+        officeSessions: detailRes.officeSessions || [],
       });
     } catch {
       setMapModalRecord(row);

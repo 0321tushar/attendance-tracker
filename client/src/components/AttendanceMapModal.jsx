@@ -276,6 +276,45 @@ export default function AttendanceMapModal({ record, onClose }) {
         {/* Tab 2: Structured Timeline View */}
         {activeTab === 'timeline' && (
           <div className="max-h-[380px] overflow-y-auto space-y-3 pr-1">
+            {record.officeSessions && record.officeSessions.length > 0 && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-indigo-800 mb-2">
+                  Office-wise Time &amp; Distance Summary
+                </p>
+                <div className="space-y-2">
+                  {record.officeSessions.map((sess) => (
+                    <div
+                      key={sess.officeNumber}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-100 bg-white px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold text-slate-900 truncate">
+                          Office {sess.officeNumber}: {sess.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {formatTime(sess.startTime)} &rarr;{' '}
+                          {sess.endTime ? formatTime(sess.endTime) : 'Active now'}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 border border-amber-200/70">
+                          ⏱️ {formatDuration(sess.durationMinutes)}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800 border border-emerald-200/70">
+                          🚗 {Number(sess.travelKm || 0).toFixed(1)} km
+                        </span>
+                        {sess.fromHqKm !== null && sess.fromHqKm !== undefined && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                            🏢 {sess.fromHqKm} km from HQ
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {record.timeline && record.timeline.length > 0 ? (
               record.timeline.map((item, idx) => (
                 <div key={idx} className="relative flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
@@ -294,11 +333,22 @@ export default function AttendanceMapModal({ record, onClose }) {
                     </div>
                     {item.subtitle && <p className="mt-0.5 text-xs text-slate-600">{item.subtitle}</p>}
                     <p className="mt-1 text-[11px] text-slate-400 truncate">{item.address}</p>
-                    {item.hopKm > 0 && (
-                      <span className="mt-1.5 inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                        🚗 Traveled: +{item.hopKm} km
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {item.durationMinutes !== undefined && item.durationMinutes !== null && (
+                        <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-200/60">
+                          ⏱️ {item.isOngoing ? `Ongoing: ${formatDuration(item.durationMinutes)}` : `Time spent: ${formatDuration(item.durationMinutes)}`}
+                          {item.untilTime ? ` (${formatTime(item.time)} – ${formatTime(item.untilTime)})` : ''}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                        {item.hopKm > 0 ? `🚗 Traveled: +${item.hopKm} km` : '📍 Step distance: 0.0 km'}
                       </span>
-                    )}
+                      {item.fromHqKm !== null && item.fromHqKm !== undefined && (
+                        <span className="inline-flex items-center gap-1 rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                          🏢 {item.fromHqKm} km from HQ
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))

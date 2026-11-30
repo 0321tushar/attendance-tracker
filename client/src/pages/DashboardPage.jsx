@@ -159,8 +159,9 @@ export default function DashboardPage() {
         ...row,
         ...res.log,
         stops: res.stops || [],
-        totalDistanceKm: res.totalDistanceKm || row.distance_km || 0,
+        totalDistanceKm: res.totalDistanceKm ?? row.distance_km ?? 0,
         timeline: res.timeline || [],
+        officeSessions: res.officeSessions || [],
       });
     } catch (_) {
       setSelectedDetailRecord(row);

@@ -418,6 +418,15 @@ router.get('/:id/detail', authenticate, (req, res) => {
     log.check_out_lng
   );
 
+  const settings = getSettingsMap();
+  const hqLat = Number(settings.office_lat);
+  const hqLng = Number(settings.office_lng);
+  const hasHq = isValidCoord(hqLat, hqLng);
+  const calcHqKm = (lat, lng) =>
+    hasHq && isValidCoord(lat, lng)
+      ? Number((haversineMeters(hqLat, hqLng, Number(lat), Number(lng)) / 1000).toFixed(1))
+      : null;
+
   // Generate clear step-by-step day journey timeline
   const timeline = [];
   if (log.check_in_at) {
@@ -428,6 +437,8 @@ router.get('/:id/detail', authenticate, (req, res) => {
       address: log.check_in_address || 'Office / Starting Point',
       lat: log.check_in_lat,
       lng: log.check_in_lng,
+      hopKm: 0,
+      fromHqKm: calcHqKm(log.check_in_lat, log.check_in_lng),
       type: 'check_in',
     });
   }
@@ -466,6 +477,7 @@ router.get('/:id/detail', authenticate, (req, res) => {
       lat: s.latitude,
       lng: s.longitude,
       hopKm,
+      fromHqKm: calcHqKm(s.latitude, s.longitude),
       type,
     });
   }
@@ -483,8 +495,94 @@ router.get('/:id/detail', authenticate, (req, res) => {
       lat: log.check_out_lat,
       lng: log.check_out_lng,
       hopKm: finalHopKm,
+      fromHqKm: calcHqKm(log.check_out_lat, log.check_out_lng),
       type: 'check_out',
     });
+  }
+
+  // Attach duration spent between consecutive timeline events
+  for (let i = 0; i < timeline.length; i++) {
+    const currTime = timeline[i].time ? new Date(timeline[i].time).getTime() : null;
+    if (i < timeline.length - 1 && currTime) {
+      const nextTime = timeline[i + 1].time ? new Date(timeline[i + 1].time).getTime() : null;
+      if (nextTime && nextTime >= currTime) {
+        timeline[i].durationMinutes = Math.round((nextTime - currTime) / 60000);
+        timeline[i].untilTime = timeline[i + 1].time;
+      }
+    } else if (i === timeline.length - 1 && currTime && !log.check_out_at && timeline[i].type !== 'check_out') {
+      const nowMs = Date.now();
+      if (nowMs >= currTime) {
+        timeline[i].durationMinutes = Math.round((nowMs - currTime) / 60000);
+        timeline[i].isOngoing = true;
+      }
+    }
+  }
+
+  // Build per-office work summary (how much time spent & distance for each office)
+  const officeSessions = [];
+  if (log.check_in_at) {
+    const startStops = stops.filter((s) => ['shift_start', 'heading_to', 'arrived'].includes(s.visit_type));
+    const endStops = stops.filter((s) => s.visit_type === 'completed');
+
+    if (startStops.length === 0) {
+      // Single office / HQ shift
+      const endTs = log.check_out_at || null;
+      const mins = endTs
+        ? Math.max(0, Math.round((new Date(endTs) - new Date(log.check_in_at)) / 60000))
+        : Math.max(0, Math.round((Date.now() - new Date(log.check_in_at)) / 60000));
+      officeSessions.push({
+        officeNumber: 1,
+        name: log.planned_destination || log.check_in_address || 'Office 1',
+        address: log.check_in_address || 'Main Office',
+        startTime: log.check_in_at,
+        endTime: endTs,
+        durationMinutes: log.work_minutes || mins,
+        travelKm: totalDistanceKm,
+        fromHqKm: calcHqKm(log.check_in_lat, log.check_in_lng),
+        status: endTs ? 'completed' : 'active',
+      });
+    } else {
+      let lastPt = isValidCoord(log.check_in_lat, log.check_in_lng)
+        ? { lat: Number(log.check_in_lat), lng: Number(log.check_in_lng) }
+        : null;
+      for (let i = 0; i < startStops.length; i++) {
+        const st = startStops[i];
+        const nextStart = startStops[i + 1];
+        const matchingEnd =
+          endStops.find(
+            (e) =>
+              new Date(e.recorded_at) >= new Date(st.recorded_at) &&
+              (!nextStart || new Date(e.recorded_at) <= new Date(nextStart.recorded_at))
+          ) || (i === startStops.length - 1 && log.check_out_at ? { recorded_at: log.check_out_at } : null);
+
+        const endTs = matchingEnd ? matchingEnd.recorded_at : null;
+        const mins = endTs
+          ? Math.max(0, Math.round((new Date(endTs) - new Date(st.recorded_at)) / 60000))
+          : Math.max(0, Math.round((Date.now() - new Date(st.recorded_at)) / 60000));
+
+        let travelKm = 0;
+        if (lastPt && isValidCoord(st.latitude, st.longitude)) {
+          travelKm = Number(
+            (haversineMeters(lastPt.lat, lastPt.lng, Number(st.latitude), Number(st.longitude)) / 1000).toFixed(1)
+          );
+        }
+        if (isValidCoord(st.latitude, st.longitude)) {
+          lastPt = { lat: Number(st.latitude), lng: Number(st.longitude) };
+        }
+
+        officeSessions.push({
+          officeNumber: i + 1,
+          name: st.destination_name || `Office ${i + 1}`,
+          address: st.customer_address || st.destination_name,
+          startTime: st.recorded_at,
+          endTime: endTs,
+          durationMinutes: mins,
+          travelKm,
+          fromHqKm: calcHqKm(st.latitude, st.longitude),
+          status: endTs ? 'completed' : 'active',
+        });
+      }
+    }
   }
 
   res.json({
@@ -495,6 +593,7 @@ router.get('/:id/detail', authenticate, (req, res) => {
     stops,
     totalDistanceKm,
     timeline,
+    officeSessions,
   });
 });
 
