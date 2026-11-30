@@ -22,13 +22,21 @@ export default function DevWatermark() {
       bufferRef.current = (bufferRef.current + e.key.toLowerCase()).slice(-4);
       if (bufferRef.current === 'gpgp') {
         bufferRef.current = '';
-        setVisible((prev) => !prev);
+        setVisible(true);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    const timer = setTimeout(() => {
+      setVisible(false);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [visible]);
 
   if (!visible) return null;
 
