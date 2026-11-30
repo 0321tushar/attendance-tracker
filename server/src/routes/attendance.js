@@ -553,7 +553,9 @@ router.get('/:id/detail', authenticate, (req, res) => {
             (e) =>
               new Date(e.recorded_at) >= new Date(st.recorded_at) &&
               (!nextStart || new Date(e.recorded_at) <= new Date(nextStart.recorded_at))
-          ) || (i === startStops.length - 1 && log.check_out_at ? { recorded_at: log.check_out_at } : null);
+          ) ||
+          (nextStart ? { recorded_at: nextStart.recorded_at } : null) ||
+          (i === startStops.length - 1 && log.check_out_at ? { recorded_at: log.check_out_at } : null);
 
         const endTs = matchingEnd ? matchingEnd.recorded_at : null;
         const mins = endTs
