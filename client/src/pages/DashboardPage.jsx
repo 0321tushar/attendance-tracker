@@ -35,6 +35,7 @@ import {
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
 import AttendanceMapModal from '../components/AttendanceMapModal';
+import CameraCapture from '../components/CameraCapture';
 
 const PRESET_LOCATIONS = [
   {
@@ -85,6 +86,7 @@ export default function DashboardPage() {
   const [coords, setCoords] = useState(null); // { lat, lng, label }
   const [locating, setLocating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [checkInPhoto, setCheckInPhoto] = useState(null);
 
   // Field visit modal state
   const [visitModalOpen, setVisitModalOpen] = useState(false);
@@ -103,13 +105,16 @@ export default function DashboardPage() {
   const [clockOutOpen, setClockOutOpen] = useState(false);
   const [workOutNote, setWorkOutNote] = useState('');
   const [logoutAfterClockOut, setLogoutAfterClockOut] = useState(false);
+  const [clockOutPhoto, setClockOutPhoto] = useState(null);
 
   // End task modal & state
   const [endTaskModalOpen, setEndTaskModalOpen] = useState(false);
   const [endTaskRemarks, setEndTaskRemarks] = useState('');
+  const [endTaskPhoto, setEndTaskPhoto] = useState(null);
 
   // Locate & Start next task modal & state
   const [nextTaskModalOpen, setNextTaskModalOpen] = useState(false);
+  const [nextTaskPhoto, setNextTaskPhoto] = useState(null);
   const [nextTaskForm, setNextTaskForm] = useState({
     destinationName: '',
     customerName: '',
@@ -295,8 +300,10 @@ export default function DashboardPage() {
             workMode === 'field'
               ? customerAddress || activeCoords?.label || plannedDestination
               : activeCoords?.label || settings?.office_name,
+          photo: checkInPhoto,
         }),
       });
+      setCheckInPhoto(null);
       setFeedback({ type: 'success', text: 'Shift started. Have a productive day.' });
       await loadAll();
     } catch (err) {
@@ -347,6 +354,7 @@ export default function DashboardPage() {
   const openClockOut = (andLogout) => {
     setLogoutAfterClockOut(andLogout);
     setWorkOutNote('');
+    setClockOutPhoto(null);
     setClockOutOpen(true);
   };
 
@@ -388,9 +396,11 @@ export default function DashboardPage() {
           longitude: activeCoords?.lng,
           address: activeCoords?.label,
           workOutNote,
+          photo: clockOutPhoto,
         }),
       });
       setClockOutOpen(false);
+      setClockOutPhoto(null);
       if (logoutAfterClockOut) {
         await logout();
         return;
@@ -441,6 +451,7 @@ export default function DashboardPage() {
 
   const handleOpenEndTask = () => {
     setEndTaskRemarks('');
+    setEndTaskPhoto(null);
     setEndTaskModalOpen(true);
   };
 
@@ -483,9 +494,11 @@ export default function DashboardPage() {
           purpose: endTaskRemarks.trim() || 'Work completed at this location',
           latitude: activeCoords?.lat || currentLat || 28.6315,
           longitude: activeCoords?.lng || currentLng || 77.2167,
+          photo: endTaskPhoto,
         }),
       });
       setEndTaskModalOpen(false);
+      setEndTaskPhoto(null);
       setFeedback({
         type: 'success',
         text: `Task at "${currentDest}" marked as completed. You can now locate and start your next task.`,
@@ -520,6 +533,7 @@ export default function DashboardPage() {
         lng: String(g.lng),
         resolvedAddress: resolved,
       });
+      setNextTaskPhoto(null);
       setNextTaskModalOpen(true);
     });
   };
@@ -541,9 +555,11 @@ export default function DashboardPage() {
           purpose: nextTaskForm.purpose.trim() || 'Started next task/office visit',
           latitude: Number(nextTaskForm.lat),
           longitude: Number(nextTaskForm.lng),
+          photo: nextTaskPhoto,
         }),
       });
       setNextTaskModalOpen(false);
+      setNextTaskPhoto(null);
       setFeedback({
         type: 'success',
         text: `Next task for "${nextTaskForm.destinationName}" started successfully.`,
@@ -859,6 +875,13 @@ export default function DashboardPage() {
                 </div>
               </div>
             </div>
+
+            <CameraCapture
+              value={checkInPhoto}
+              onChange={setCheckInPhoto}
+              label="Selfie / Office Site Photo Proof (1st Office)"
+              defaultFacing="user"
+            />
 
             <div className="flex justify-end">
               <button
@@ -1731,6 +1754,13 @@ export default function DashboardPage() {
             </button>
           </div>
 
+          <CameraCapture
+            value={clockOutPhoto}
+            onChange={setClockOutPhoto}
+            label="End Shift Selfie / Site Photo Proof"
+            defaultFacing="user"
+          />
+
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -1792,6 +1822,13 @@ export default function DashboardPage() {
               className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
             />
           </div>
+
+          <CameraCapture
+            value={endTaskPhoto}
+            onChange={setEndTaskPhoto}
+            label="Selfie / Office Photo Proof (Clock Out)"
+            defaultFacing="user"
+          />
 
           <div className="flex justify-end gap-2 pt-1">
             <button
@@ -1975,6 +2012,13 @@ export default function DashboardPage() {
               />
             </div>
           </div>
+
+          <CameraCapture
+            value={nextTaskPhoto}
+            onChange={setNextTaskPhoto}
+            label="Selfie / 2nd Office Site Photo Proof"
+            defaultFacing="environment"
+          />
 
           <div className="flex justify-end gap-2 pt-2">
             <button

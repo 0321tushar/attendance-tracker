@@ -130,10 +130,13 @@ export function initSchema() {
   ensureColumn('attendance_logs', 'customer_name', 'TEXT');
   ensureColumn('attendance_logs', 'customer_phone', 'TEXT');
   ensureColumn('attendance_logs', 'customer_address', 'TEXT');
+  ensureColumn('attendance_logs', 'check_in_photo', 'TEXT');
+  ensureColumn('attendance_logs', 'check_out_photo', 'TEXT');
 
   ensureColumn('field_locations', 'customer_name', 'TEXT');
   ensureColumn('field_locations', 'customer_phone', 'TEXT');
   ensureColumn('field_locations', 'customer_address', 'TEXT');
+  ensureColumn('field_locations', 'photo_url', 'TEXT');
 
   ensureDefaultUsers();
 }

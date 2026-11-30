@@ -9,6 +9,7 @@ export default function AttendanceMapModal({ record, onClose }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
   const [activeTab, setActiveTab] = useState('map'); // 'map' | 'timeline'
+  const [previewPhoto, setPreviewPhoto] = useState(null);
 
   const hasCoords =
     (record?.check_in_lat && record?.check_in_lng) ||
@@ -350,6 +351,23 @@ export default function AttendanceMapModal({ record, onClose }) {
                       )}
                     </div>
                   </div>
+                  {item.photoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewPhoto({ url: item.photoUrl, title: item.title })}
+                      className="shrink-0 group relative overflow-hidden rounded-lg border border-slate-200 shadow-2xs hover:border-indigo-400 transition"
+                      title="Click to view full photo"
+                    >
+                      <img
+                        src={item.photoUrl}
+                        alt={item.title}
+                        className="h-14 w-16 object-cover group-hover:scale-105 transition"
+                      />
+                      <span className="absolute inset-x-0 bottom-0 bg-black/55 py-0.5 text-center text-[9px] font-medium text-white">
+                        📸 Photo
+                      </span>
+                    </button>
+                  )}
                 </div>
               ))
             ) : (
@@ -389,6 +407,34 @@ export default function AttendanceMapModal({ record, onClose }) {
           </button>
         </div>
       </div>
+
+      {previewPhoto && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setPreviewPhoto(null)}
+        >
+          <div
+            className="relative max-w-md w-full rounded-xl bg-white p-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
+              <p className="text-xs font-bold text-slate-900 truncate">{previewPhoto.title}</p>
+              <button
+                type="button"
+                onClick={() => setPreviewPhoto(null)}
+                className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+              >
+                ✕ Close
+              </button>
+            </div>
+            <img
+              src={previewPhoto.url}
+              alt={previewPhoto.title}
+              className="w-full max-h-[70vh] rounded-lg object-contain bg-slate-900"
+            />
+          </div>
+        </div>
+      )}
     </Modal>
   );
 }

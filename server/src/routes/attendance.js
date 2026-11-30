@@ -47,7 +47,9 @@ router.post('/check-in', authenticate, async (req, res) => {
     latitude,
     longitude,
     address,
+    photo,
   } = req.body || {};
+  const cleanPhoto = typeof photo === 'string' && photo.startsWith('data:image/') ? photo : null;
 
   if (!['office', 'field'].includes(workMode)) {
     return res.status(400).json({ error: 'Work mode must be office or field' });
@@ -126,8 +128,8 @@ router.post('/check-in', authenticate, async (req, res) => {
           user_id, work_date, work_mode, planned_destination,
           customer_name, customer_phone, customer_address,
           check_in_at, check_in_lat, check_in_lng, check_in_address,
-          within_office_geofence, distance_from_office_m, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          within_office_geofence, distance_from_office_m, status, check_in_photo
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       .run(
         req.user.id,
@@ -143,7 +145,8 @@ router.post('/check-in', authenticate, async (req, res) => {
         resolvedAddress,
         withinGeofence,
         distanceMeters,
-        status
+        status,
+        cleanPhoto
       );
 
     if (workMode === 'field' && hasCoords) {
@@ -151,8 +154,8 @@ router.post('/check-in', authenticate, async (req, res) => {
         INSERT INTO field_locations (
           user_id, attendance_id, work_date, visit_type,
           destination_name, customer_name, customer_phone, customer_address,
-          purpose, latitude, longitude, recorded_at
-        ) VALUES (?, ?, ?, 'shift_start', ?, ?, ?, ?, ?, ?, ?, ?)
+          purpose, latitude, longitude, photo_url, recorded_at
+        ) VALUES (?, ?, ?, 'shift_start', ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         req.user.id,
         result.lastInsertRowid,
@@ -164,6 +167,7 @@ router.post('/check-in', authenticate, async (req, res) => {
         'Started field shift',
         latNum,
         lngNum,
+        cleanPhoto,
         nowIso
       );
     }
@@ -181,7 +185,8 @@ router.post('/check-in', authenticate, async (req, res) => {
 });
 
 router.post('/check-out', authenticate, async (req, res) => {
-  const { latitude, longitude, address, workOutNote } = req.body || {};
+  const { latitude, longitude, address, workOutNote, photo } = req.body || {};
+  const cleanPhoto = typeof photo === 'string' && photo.startsWith('data:image/') ? photo : null;
   const todayStr = formatLocalDate(new Date());
 
   const existing = db
@@ -232,7 +237,7 @@ router.post('/check-out', authenticate, async (req, res) => {
       UPDATE attendance_logs
       SET check_out_at = ?, check_out_lat = ?, check_out_lng = ?,
           check_out_address = ?, work_out_note = ?, work_minutes = ?,
-          updated_at = datetime('now')
+          check_out_photo = ?, updated_at = datetime('now')
       WHERE id = ?
     `).run(
       nowIso,
@@ -241,6 +246,7 @@ router.post('/check-out', authenticate, async (req, res) => {
       resolvedAddress,
       workOutNote ? String(workOutNote).trim() : null,
       workMinutes,
+      cleanPhoto,
       existing.id
     );
 
@@ -249,8 +255,8 @@ router.post('/check-out', authenticate, async (req, res) => {
         INSERT INTO field_locations (
           user_id, attendance_id, work_date, visit_type,
           destination_name, customer_name, customer_phone, customer_address,
-          purpose, latitude, longitude, recorded_at
-        ) VALUES (?, ?, ?, 'shift_end', ?, ?, ?, ?, ?, ?, ?, ?)
+          purpose, latitude, longitude, photo_url, recorded_at
+        ) VALUES (?, ?, ?, 'shift_end', ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         req.user.id,
         existing.id,
@@ -262,6 +268,7 @@ router.post('/check-out', authenticate, async (req, res) => {
         workOutNote ? String(workOutNote).trim() : 'Work completed and clocked out',
         latNum,
         lngNum,
+        cleanPhoto,
         nowIso
       );
     }
@@ -439,6 +446,7 @@ router.get('/:id/detail', authenticate, (req, res) => {
       lng: log.check_in_lng,
       hopKm: 0,
       fromHqKm: calcHqKm(log.check_in_lat, log.check_in_lng),
+      photoUrl: log.check_in_photo || null,
       type: 'check_in',
     });
   }
@@ -478,6 +486,7 @@ router.get('/:id/detail', authenticate, (req, res) => {
       lng: s.longitude,
       hopKm,
       fromHqKm: calcHqKm(s.latitude, s.longitude),
+      photoUrl: s.photo_url || null,
       type,
     });
   }
@@ -496,6 +505,7 @@ router.get('/:id/detail', authenticate, (req, res) => {
       lng: log.check_out_lng,
       hopKm: finalHopKm,
       fromHqKm: calcHqKm(log.check_out_lat, log.check_out_lng),
+      photoUrl: log.check_out_photo || null,
       type: 'check_out',
     });
   }

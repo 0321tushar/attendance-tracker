@@ -130,7 +130,9 @@ router.post('/visit', authenticate, async (req, res) => {
       latitude,
       longitude,
       accuracyM,
+      photo,
     } = req.body || {};
+    const cleanPhoto = typeof photo === 'string' && photo.startsWith('data:image/') ? photo : null;
 
     const allowed = ['heading_to', 'arrived', 'completed', 'checkpoint'];
     if (!allowed.includes(visitType)) {
@@ -260,8 +262,8 @@ router.post('/visit', authenticate, async (req, res) => {
           INSERT INTO field_locations (
             user_id, attendance_id, work_date, visit_type,
             destination_name, customer_name, customer_phone, customer_address,
-            purpose, latitude, longitude, accuracy_m, recorded_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            purpose, latitude, longitude, accuracy_m, photo_url, recorded_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           req.user.id,
@@ -276,6 +278,7 @@ router.post('/visit', authenticate, async (req, res) => {
           Number(latitude),
           Number(longitude),
           accuracyM ? Math.round(Number(accuracyM)) : null,
+          cleanPhoto,
           nowIso
         );
 
