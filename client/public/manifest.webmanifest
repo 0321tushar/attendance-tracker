@@ -1,0 +1,18 @@
+{
+  "name": "TrackDesk — Field & Office Attendance",
+  "short_name": "TrackDesk",
+  "description": "GPS Field Attendance, Office Check-in, Route Timeline & Travel Allowance",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
