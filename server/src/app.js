@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 
-import { initSchema } from './db.js';
+import { ensureDbReady } from './db.js';
 import { seedDatabase } from './seed.js';
 import authRoutes from './routes/auth.js';
 import attendanceRoutes from './routes/attendance.js';
@@ -14,10 +14,6 @@ import userRoutes from './routes/users.js';
 import leaveRoutes from './routes/leaves.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-// Initialize schema and seed demo accounts
-initSchema();
-seedDatabase({ force: false });
 
 const app = express();
 
@@ -29,8 +25,19 @@ app.use(
 );
 app.use(express.json({ limit: '5mb' }));
 
+// Ensure MongoDB connection and initial seed before handling API requests
+app.use('/api', async (_req, res, next) => {
+  try {
+    await ensureDbReady(seedDatabase);
+    next();
+  } catch (err) {
+    console.error('MongoDB initialization error:', err);
+    res.status(500).json({ error: 'Database connection failed', details: err.message });
+  }
+});
+
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'trackdesk-api', timestamp: new Date().toISOString() });
+  res.json({ ok: true, service: 'trackdesk-api', db: 'mongodb', timestamp: new Date().toISOString() });
 });
 
 app.use('/api/auth', authRoutes);

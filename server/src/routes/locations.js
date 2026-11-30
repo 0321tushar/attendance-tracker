@@ -1,90 +1,88 @@
 import express from 'express';
-import { db, getSettingsMap } from '../db.js';
+import { cols, getNextId, getSettingsMap } from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { determineCheckInStatus, formatLocalDate } from '../utils/date.js';
 import { isValidCoord, reverseGeocode } from '../utils/geo.js';
 
 const router = express.Router();
 
-router.get('/live', authenticate, requireRole('admin'), (req, res) => {
+router.get('/live', authenticate, requireRole('admin'), async (req, res) => {
   const workDate = req.query.date || formatLocalDate(new Date());
-  const settings = getSettingsMap();
+  const settings = await getSettingsMap();
+  const { users, attendance_logs, field_locations } = cols();
 
-  const staffRows = db
-    .prepare(`
-      SELECT
-        u.id AS user_id,
-        u.employee_code,
-        u.name,
-        u.department,
-        u.job_title,
-        u.work_type,
-        u.phone,
-        a.id AS attendance_id,
-        a.work_mode,
-        a.planned_destination,
-        a.customer_name,
-        a.customer_phone,
-        a.customer_address,
-        a.check_in_at,
-        a.check_in_lat,
-        a.check_in_lng,
-        a.check_in_address,
-        a.within_office_geofence,
-        a.distance_from_office_m,
-        a.check_out_at,
-        a.check_out_lat,
-        a.check_out_lng,
-        a.check_out_address,
-        a.work_out_note,
-        a.status,
-        a.work_minutes
-      FROM users u
-      LEFT JOIN attendance_logs a ON a.user_id = u.id AND a.work_date = ?
-      WHERE u.status = 'active'
-      ORDER BY
-        CASE
-          WHEN a.check_in_at IS NOT NULL AND a.check_out_at IS NULL AND a.work_mode = 'field' THEN 0
-          WHEN a.check_in_at IS NOT NULL AND a.check_out_at IS NULL THEN 1
-          WHEN a.check_out_at IS NOT NULL THEN 2
-          ELSE 3
-        END,
-        u.name ASC
-    `)
-    .all(workDate);
+  const activeUsers = await users
+    .find({ status: 'active' }, { projection: { _id: 0, password_hash: 0 } })
+    .sort({ name: 1 })
+    .toArray();
 
-  const trailStmt = db.prepare(`
-    SELECT * FROM field_locations
-    WHERE user_id = ? AND work_date = ?
-    ORDER BY recorded_at ASC, id ASC
-  `);
+  const todayLogs = await attendance_logs
+    .find({ work_date: workDate }, { projection: { _id: 0 } })
+    .toArray();
+  const logByUser = Object.fromEntries(todayLogs.map((l) => [l.user_id, l]));
 
-  const staff = staffRows.map((row) => {
-    const trail = trailStmt.all(row.user_id, workDate);
+  const allTrails = await field_locations
+    .find({ work_date: workDate }, { projection: { _id: 0 } })
+    .sort({ recorded_at: 1, id: 1 })
+    .toArray();
+  const trailsByUser = {};
+  for (const t of allTrails) {
+    if (!trailsByUser[t.user_id]) trailsByUser[t.user_id] = [];
+    trailsByUser[t.user_id].push(t);
+  }
+
+  const staff = activeUsers.map((u) => {
+    const a = logByUser[u.id] || {};
+    const trail = trailsByUser[u.id] || [];
     const latestStop = trail.length > 0 ? trail[trail.length - 1] : null;
 
-    const currentLat = latestStop?.latitude ?? row.check_out_lat ?? row.check_in_lat ?? null;
-    const currentLng = latestStop?.longitude ?? row.check_out_lng ?? row.check_in_lng ?? null;
+    const currentLat = latestStop?.latitude ?? a.check_out_lat ?? a.check_in_lat ?? null;
+    const currentLng = latestStop?.longitude ?? a.check_out_lng ?? a.check_in_lng ?? null;
     const currentPlace =
       latestStop?.destination_name ??
-      row.check_out_address ??
-      row.planned_destination ??
-      row.check_in_address ??
+      a.check_out_address ??
+      a.planned_destination ??
+      a.check_in_address ??
       null;
 
-    const currentCustomerName = latestStop?.customer_name ?? row.customer_name ?? null;
-    const currentCustomerPhone = latestStop?.customer_phone ?? row.customer_phone ?? null;
-    const currentCustomerAddress = latestStop?.customer_address ?? row.customer_address ?? null;
+    const currentCustomerName = latestStop?.customer_name ?? a.customer_name ?? null;
+    const currentCustomerPhone = latestStop?.customer_phone ?? a.customer_phone ?? null;
+    const currentCustomerAddress = latestStop?.customer_address ?? a.customer_address ?? null;
 
     let dutyState = 'not_started';
-    if (row.check_in_at && !row.check_out_at) {
-      dutyState = row.work_mode === 'field' ? 'in_field' : 'in_office';
-    } else if (row.check_out_at) {
+    if (a.check_in_at && !a.check_out_at) {
+      dutyState = a.work_mode === 'field' ? 'in_field' : 'in_office';
+    } else if (a.check_out_at) {
       dutyState = 'completed';
     }
 
     return {
-      ...row,
+      user_id: u.id,
+      employee_code: u.employee_code,
+      name: u.name,
+      department: u.department,
+      job_title: u.job_title,
+      work_type: u.work_type,
+      phone: u.phone,
+      attendance_id: a.id ?? null,
+      work_mode: a.work_mode ?? null,
+      planned_destination: a.planned_destination ?? null,
+      customer_name: a.customer_name ?? null,
+      customer_phone: a.customer_phone ?? null,
+      customer_address: a.customer_address ?? null,
+      check_in_at: a.check_in_at ?? null,
+      check_in_lat: a.check_in_lat ?? null,
+      check_in_lng: a.check_in_lng ?? null,
+      check_in_address: a.check_in_address ?? null,
+      within_office_geofence: a.within_office_geofence ?? null,
+      distance_from_office_m: a.distance_from_office_m ?? null,
+      check_out_at: a.check_out_at ?? null,
+      check_out_lat: a.check_out_lat ?? null,
+      check_out_lng: a.check_out_lng ?? null,
+      check_out_address: a.check_out_address ?? null,
+      work_out_note: a.work_out_note ?? null,
+      status: a.status ?? null,
+      work_minutes: a.work_minutes ?? null,
       dutyState,
       currentLat,
       currentLng,
@@ -95,6 +93,14 @@ router.get('/live', authenticate, requireRole('admin'), (req, res) => {
       latestStop,
       trail,
     };
+  });
+
+  const priority = { in_field: 0, in_office: 1, completed: 2, not_started: 3 };
+  staff.sort((x, y) => {
+    const px = priority[x.dutyState] ?? 3;
+    const py = priority[y.dutyState] ?? 3;
+    if (px !== py) return px - py;
+    return x.name.localeCompare(y.name);
   });
 
   const summary = {
@@ -140,62 +146,66 @@ router.post('/visit', authenticate, async (req, res) => {
     }
 
     const todayStr = formatLocalDate(new Date());
-    let att = db
-      .prepare('SELECT * FROM attendance_logs WHERE user_id = ? AND work_date = ?')
-      .get(req.user.id, todayStr);
+    const { attendance_logs, field_locations } = cols();
+    let att = await attendance_logs.findOne({ user_id: req.user.id, work_date: todayStr });
 
-    // If no attendance record found for today (e.g. serverless container restart or auto-punched session),
-    // auto-create or restore attendance record so field visit / Clock Out of Office is NEVER blocked!
     if (!att || !att.check_in_at) {
       try {
         const nowIso = new Date().toISOString();
-        const settings = getSettingsMap();
+        const settings = await getSettingsMap();
         const status = determineCheckInStatus(new Date(), settings.shift_start, settings.grace_minutes);
         if (!att) {
-          const insertRes = db.prepare(`
-            INSERT INTO attendance_logs (
-              user_id, work_date, work_mode, planned_destination,
-              check_in_at, check_in_lat, check_in_lng, check_in_address,
-              status
-            ) VALUES (?, ?, 'field', ?, ?, ?, ?, ?, ?)
-          `).run(
-            req.user.id,
-            todayStr,
-            destinationName || 'Field Location',
-            nowIso,
-            Number(latitude) || 28.618,
-            Number(longitude) || 77.378,
-            customerAddress || 'Field Site',
-            status
-          );
-          att = db.prepare('SELECT * FROM attendance_logs WHERE id = ?').get(insertRes.lastInsertRowid);
-        } else {
-          db.prepare(`
-            UPDATE attendance_logs
-            SET work_mode = 'field',
-                planned_destination = COALESCE(planned_destination, ?),
-                check_in_at = ?,
-                check_in_lat = COALESCE(check_in_lat, ?),
-                check_in_lng = COALESCE(check_in_lng, ?),
-                check_in_address = COALESCE(check_in_address, ?),
-                status = ?
-            WHERE id = ?
-          `).run(
-            destinationName || 'Field Location',
-            nowIso,
-            Number(latitude) || 28.618,
-            Number(longitude) || 77.378,
-            customerAddress || 'Field Site',
+          const attId = await getNextId('attendance_logs');
+          const doc = {
+            id: attId,
+            user_id: req.user.id,
+            work_date: todayStr,
+            work_mode: 'field',
+            planned_destination: destinationName || 'Field Location',
+            customer_name: null,
+            customer_phone: null,
+            customer_address: null,
+            check_in_at: nowIso,
+            check_in_lat: Number(latitude) || 28.618,
+            check_in_lng: Number(longitude) || 77.378,
+            check_in_address: customerAddress || 'Field Site',
+            within_office_geofence: null,
+            distance_from_office_m: null,
+            check_out_at: null,
+            check_out_lat: null,
+            check_out_lng: null,
+            check_out_address: null,
+            work_out_note: null,
             status,
-            att.id
+            work_minutes: 0,
+            check_in_photo: null,
+            check_out_photo: null,
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          await attendance_logs.insertOne(doc);
+          att = doc;
+        } else {
+          await attendance_logs.updateOne(
+            { id: att.id },
+            {
+              $set: {
+                work_mode: 'field',
+                planned_destination: att.planned_destination || destinationName || 'Field Location',
+                check_in_at: nowIso,
+                check_in_lat: att.check_in_lat ?? (Number(latitude) || 28.618),
+                check_in_lng: att.check_in_lng ?? (Number(longitude) || 77.378),
+                check_in_address: att.check_in_address || customerAddress || 'Field Site',
+                status,
+                updated_at: nowIso,
+              },
+            }
           );
-          att = db.prepare('SELECT * FROM attendance_logs WHERE id = ?').get(att.id);
+          att = await attendance_logs.findOne({ id: att.id });
         }
       } catch (err) {
         console.error('Auto-restore attendance failed:', err.message);
-        att = db
-          .prepare('SELECT * FROM attendance_logs WHERE user_id = ? AND work_date = ?')
-          .get(req.user.id, todayStr);
+        att = await attendance_logs.findOne({ user_id: req.user.id, work_date: todayStr });
       }
     }
 
@@ -203,10 +213,12 @@ router.post('/visit', authenticate, async (req, res) => {
       return res.status(400).json({ error: 'Please clock in to start your shift first.' });
     }
 
-    // If attendance log had check_out_at, clear check_out_at so the user can continue their tasks seamlessly
     if (att.check_out_at) {
       try {
-        db.prepare('UPDATE attendance_logs SET check_out_at = null, work_out_note = null WHERE id = ?').run(att.id);
+        await attendance_logs.updateOne(
+          { id: att.id },
+          { $set: { check_out_at: null, work_out_note: null } }
+        );
         att.check_out_at = null;
       } catch (_) {}
     }
@@ -216,11 +228,12 @@ router.post('/visit', authenticate, async (req, res) => {
     let cleanPhone = String(customerPhone || '').trim();
     let cleanAddress = String(customerAddress || '').trim();
 
-    // If any fields are empty (e.g. Clock Out of Office or quick update), fallback to latest stop or attendance log details
     if (!dest || !cleanName || !cleanPhone || !cleanAddress) {
-      const lastStop = att.id
-        ? db.prepare(`SELECT * FROM field_locations WHERE attendance_id = ? ORDER BY id DESC LIMIT 1`).get(att.id)
-        : null;
+      const lastStop = await field_locations
+        .find({ attendance_id: att.id })
+        .sort({ id: -1 })
+        .limit(1)
+        .next();
 
       if (!dest) dest = lastStop?.destination_name || att?.planned_destination || 'Office / Site';
       if (!cleanName) cleanName = lastStop?.customer_name || att?.customer_name || req.user.name || 'Site Contact';
@@ -233,7 +246,6 @@ router.post('/visit', authenticate, async (req, res) => {
     if (!cleanPhone) cleanPhone = req.user.phone || '—';
     if (!cleanAddress) cleanAddress = dest;
 
-    // Auto reverse-geocode if coordinates are provided and address is missing or generic
     if (isValidCoord(latitude, longitude) && (!cleanAddress || cleanAddress === 'Office / Site')) {
       try {
         const geoAddr = await reverseGeocode(latitude, longitude);
@@ -255,49 +267,41 @@ router.post('/visit', authenticate, async (req, res) => {
     }
 
     const nowIso = new Date().toISOString();
+    const stopId = await getNextId('field_locations');
+    const stopDoc = {
+      id: stopId,
+      user_id: req.user.id,
+      attendance_id: att.id,
+      work_date: todayStr,
+      visit_type: visitType,
+      destination_name: dest,
+      customer_name: cleanName,
+      customer_phone: cleanPhone,
+      customer_address: cleanAddress,
+      purpose: purpose ? String(purpose).trim() : (visitType === 'completed' ? 'Task completed at this location' : null),
+      latitude: Number(latitude),
+      longitude: Number(longitude),
+      accuracy_m: accuracyM ? Math.round(Number(accuracyM)) : null,
+      photo_url: cleanPhoto,
+      recorded_at: nowIso,
+    };
 
-    const saveVisit = db.transaction(() => {
-      const resInsert = db
-        .prepare(`
-          INSERT INTO field_locations (
-            user_id, attendance_id, work_date, visit_type,
-            destination_name, customer_name, customer_phone, customer_address,
-            purpose, latitude, longitude, accuracy_m, photo_url, recorded_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `)
-        .run(
-          req.user.id,
-          att.id,
-          todayStr,
-          visitType,
-          dest,
-          cleanName,
-          cleanPhone,
-          cleanAddress,
-          purpose ? String(purpose).trim() : (visitType === 'completed' ? 'Task completed at this location' : null),
-          Number(latitude),
-          Number(longitude),
-          accuracyM ? Math.round(Number(accuracyM)) : null,
-          cleanPhoto,
-          nowIso
-        );
+    await field_locations.insertOne(stopDoc);
+    await attendance_logs.updateOne(
+      { id: att.id },
+      {
+        $set: {
+          work_mode: 'field',
+          planned_destination: dest,
+          customer_name: cleanName,
+          customer_phone: cleanPhone,
+          customer_address: cleanAddress,
+          updated_at: nowIso,
+        },
+      }
+    );
 
-      db.prepare(`
-        UPDATE attendance_logs
-        SET work_mode = 'field',
-            planned_destination = ?,
-            customer_name = ?,
-            customer_phone = ?,
-            customer_address = ?,
-            updated_at = datetime('now')
-        WHERE id = ?
-      `).run(dest, cleanName, cleanPhone, cleanAddress, att.id);
-
-      return resInsert.lastInsertRowid;
-    });
-
-    const stopId = saveVisit();
-    const stop = db.prepare('SELECT * FROM field_locations WHERE id = ?').get(stopId);
+    const { _id, ...stop } = stopDoc;
     res.status(201).json({ stop });
   } catch (err) {
     console.error('Error in POST /locations/visit:', err);
@@ -305,27 +309,23 @@ router.post('/visit', authenticate, async (req, res) => {
   }
 });
 
-router.get('/trail', authenticate, (req, res) => {
+router.get('/trail', authenticate, async (req, res) => {
   const workDate = req.query.date || formatLocalDate(new Date());
   let targetUserId = req.user.id;
+  const { users, field_locations } = cols();
 
   if (req.query.userId && req.user.role === 'admin') {
-    const requested = db
-      .prepare('SELECT id FROM users WHERE id = ?')
-      .get(Number(req.query.userId));
+    const requested = await users.findOne({ id: Number(req.query.userId) });
     if (!requested) {
       return res.status(404).json({ error: 'Staff member not found' });
     }
     targetUserId = requested.id;
   }
 
-  const stops = db
-    .prepare(`
-      SELECT * FROM field_locations
-      WHERE user_id = ? AND work_date = ?
-      ORDER BY recorded_at ASC, id ASC
-    `)
-    .all(targetUserId, workDate);
+  const stops = await field_locations
+    .find({ user_id: targetUserId, work_date: workDate }, { projection: { _id: 0 } })
+    .sort({ recorded_at: 1, id: 1 })
+    .toArray();
 
   res.json({ workDate, userId: targetUserId, stops });
 });
