@@ -69,7 +69,7 @@ export default function InstallAppButton({ compact = false }) {
           <div className="flex items-start gap-1.5">
             <Smartphone className="h-3.5 w-3.5 shrink-0 text-indigo-600 mt-0.5" />
             <div>
-              <p className="font-semibold text-slate-900">Phone / PC par Install karein:</p>
+              <p className="font-semibold text-slate-900">Install on Phone or PC:</p>
               <p className="mt-0.5 text-slate-600">
                 • <strong>Android Chrome:</strong> Top-right <code>⋮</code> → <strong>Install app</strong>
               </p>
@@ -77,7 +77,7 @@ export default function InstallAppButton({ compact = false }) {
                 • <strong>iPhone Safari:</strong> Share (<code>↑</code>) → <strong>Add to Home Screen</strong>
               </p>
               <p className="text-slate-600">
-                • <strong>PC Chrome/Edge:</strong> Address bar ke right side install icon click karein
+                • <strong>PC Chrome / Edge:</strong> Click the install icon on the right side of the address bar
               </p>
             </div>
           </div>
