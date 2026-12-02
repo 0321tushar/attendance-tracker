@@ -7,7 +7,14 @@ import {
   determineCheckInStatus,
   formatLocalDate,
 } from '../utils/date.js';
-import { haversineMeters, isValidCoord, reverseGeocode, calculateRouteDistanceKm } from '../utils/geo.js';
+import {
+  haversineMeters,
+  isValidCoord,
+  reverseGeocode,
+  calculateRouteDistanceKm,
+  calculateShortestPathRouteKm,
+  getShortestRoadKm,
+} from '../utils/geo.js';
 
 const router = express.Router();
 
@@ -366,7 +373,10 @@ router.get('/', authenticate, async (req, res) => {
 
   const enrichedLogs = logs.map((l) => {
     const s = stopsByAtt[l.id] || [];
-    const distKm = calculateRouteDistanceKm(l.check_in_lat, l.check_in_lng, s, l.check_out_lat, l.check_out_lng);
+    const distKm =
+      l.shortest_path_km !== undefined && l.shortest_path_km !== null
+        ? Number(l.shortest_path_km)
+        : calculateRouteDistanceKm(l.check_in_lat, l.check_in_lng, s, l.check_out_lat, l.check_out_lng);
     return {
       ...l,
       stops_count: s.length,
@@ -407,18 +417,25 @@ router.get('/:id/detail', authenticate, async (req, res) => {
     .sort({ recorded_at: 1, id: 1 })
     .toArray();
 
-  const totalDistanceKm = calculateRouteDistanceKm(
-    log.check_in_lat,
-    log.check_in_lng,
-    stops,
-    log.check_out_lat,
-    log.check_out_lng
-  );
-
   const settings = await getSettingsMap();
   const hqLat = Number(settings.office_lat);
   const hqLng = Number(settings.office_lng);
   const hasHq = isValidCoord(hqLat, hqLng);
+  const hqCoord = hasHq ? { lat: hqLat, lng: hqLng } : null;
+
+  const totalDistanceKm = await calculateShortestPathRouteKm(
+    log.check_in_lat,
+    log.check_in_lng,
+    stops,
+    log.check_out_lat,
+    log.check_out_lng,
+    hqCoord
+  );
+
+  try {
+    await attendance_logs.updateOne({ id: log.id }, { $set: { shortest_path_km: totalDistanceKm } });
+  } catch (_) {}
+
   const calcHqKm = (lat, lng) =>
     hasHq && isValidCoord(lat, lng)
       ? Number((haversineMeters(hqLat, hqLng, Number(lat), Number(lng)) / 1000).toFixed(1))
@@ -459,7 +476,7 @@ router.get('/:id/detail', authenticate, async (req, res) => {
 
     let hopKm = 0;
     if (prevCoord && isValidCoord(s.latitude, s.longitude)) {
-      hopKm = Number((haversineMeters(prevCoord.lat, prevCoord.lng, Number(s.latitude), Number(s.longitude)) / 1000).toFixed(1));
+      hopKm = await getShortestRoadKm(prevCoord.lat, prevCoord.lng, Number(s.latitude), Number(s.longitude));
     }
     if (isValidCoord(s.latitude, s.longitude)) {
       prevCoord = { lat: Number(s.latitude), lng: Number(s.longitude) };
@@ -483,7 +500,7 @@ router.get('/:id/detail', authenticate, async (req, res) => {
   if (log.check_out_at) {
     let finalHopKm = 0;
     if (prevCoord && isValidCoord(log.check_out_lat, log.check_out_lng)) {
-      finalHopKm = Number((haversineMeters(prevCoord.lat, prevCoord.lng, Number(log.check_out_lat), Number(log.check_out_lng)) / 1000).toFixed(1));
+      finalHopKm = await getShortestRoadKm(prevCoord.lat, prevCoord.lng, Number(log.check_out_lat), Number(log.check_out_lng));
     }
     timeline.push({
       time: log.check_out_at,

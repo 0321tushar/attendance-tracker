@@ -146,8 +146,26 @@ export default function LoginPage() {
     setStatusMessage('Signing in...');
     setSubmitting(true);
 
+    let lat = gpsCoords?.lat || null;
+    let lng = gpsCoords?.lng || null;
+    if ((!lat || !lng) && navigator.geolocation) {
+      try {
+        const pos = await new Promise((resolve) => {
+          navigator.geolocation.getCurrentPosition(
+            (p) => resolve({ lat: Number(p.coords.latitude.toFixed(6)), lng: Number(p.coords.longitude.toFixed(6)) }),
+            () => resolve({ lat: null, lng: null }),
+            { enableHighAccuracy: true, timeout: 3000, maximumAge: 60000 }
+          );
+        });
+        lat = pos.lat;
+        lng = pos.lng;
+      } catch (_) {}
+    }
+
     try {
       await login(loginEmail, loginPassword, {
+        latitude: lat,
+        longitude: lng,
         deviceInfo: navigator.userAgent,
       });
       navigate('/', { replace: true });

@@ -39,6 +39,7 @@ export default function AttendancePage() {
   // Leave Requests State (Admin approval)
   const [leaves, setLeaves] = useState([]);
   const [decidingLeaveId, setDecidingLeaveId] = useState(null);
+  const [loginLogs, setLoginLogs] = useState([]);
 
   const buildQs = useCallback(() => {
     const params = new URLSearchParams({
@@ -84,6 +85,9 @@ export default function AttendancePage() {
         setDepartments(res.departments || []);
         setStaffList(res.users || []);
       })
+      .catch(() => {});
+    apiFetch('/auth/login-logs')
+      .then((res) => setLoginLogs(res.logs || []))
       .catch(() => {});
     loadLeaves();
   }, [isPrivileged, loadLeaves]);
@@ -386,6 +390,29 @@ export default function AttendancePage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {isPrivileged && loginLogs.length > 0 && (
+        <div className="no-print rounded-xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <h2 className="text-xs font-bold uppercase tracking-wide text-slate-800 mb-2.5">
+            Recent Staff Login Locations
+          </h2>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {loginLogs.slice(0, 6).map((lg) => (
+              <div key={lg.id} className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-900 truncate">{lg.user_name}</span>
+                  <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                    {formatTime(lg.logged_in_at)}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-600 line-clamp-2">
+                  📍 {lg.address || 'Location not shared'}
+                </p>
+              </div>
+            ))}
           </div>
         </div>
       )}

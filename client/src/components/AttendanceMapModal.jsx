@@ -206,7 +206,7 @@ export default function AttendanceMapModal({ record, onClose }) {
               )}
             </p>
             <p className="text-[10px] text-slate-400">
-              {Number(totalKm) > 0 ? `Allowance @ ₹${fuelRate}/km` : 'Single location (No travel)'}
+              {Number(totalKm) > 0 ? `Shortest path @ ₹${fuelRate}/km` : 'Single location (No travel)'}
             </p>
           </div>
 

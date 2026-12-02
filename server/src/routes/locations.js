@@ -2,7 +2,7 @@ import express from 'express';
 import { cols, getNextId, getSettingsMap } from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { determineCheckInStatus, formatLocalDate } from '../utils/date.js';
-import { isValidCoord, reverseGeocode } from '../utils/geo.js';
+import { isValidCoord, reverseGeocode, calculateShortestPathRouteKm } from '../utils/geo.js';
 
 const router = express.Router();
 
@@ -287,6 +287,25 @@ router.post('/visit', authenticate, async (req, res) => {
     };
 
     await field_locations.insertOne(stopDoc);
+
+    // Recompute shortest path KM for this shift
+    let shortestKm = att.shortest_path_km ?? 0;
+    try {
+      const settings = await getSettingsMap();
+      const hqCoord = isValidCoord(settings.office_lat, settings.office_lng)
+        ? { lat: Number(settings.office_lat), lng: Number(settings.office_lng) }
+        : null;
+      const allStops = await field_locations.find({ attendance_id: att.id }).sort({ recorded_at: 1, id: 1 }).toArray();
+      shortestKm = await calculateShortestPathRouteKm(
+        att.check_in_lat,
+        att.check_in_lng,
+        allStops,
+        att.check_out_lat,
+        att.check_out_lng,
+        hqCoord
+      );
+    } catch (_) {}
+
     await attendance_logs.updateOne(
       { id: att.id },
       {
@@ -296,6 +315,7 @@ router.post('/visit', authenticate, async (req, res) => {
           customer_name: cleanName,
           customer_phone: cleanPhone,
           customer_address: cleanAddress,
+          shortest_path_km: shortestKm,
           updated_at: nowIso,
         },
       }

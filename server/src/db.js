@@ -41,6 +41,7 @@ export function cols() {
     attendance_logs: db.collection('attendance_logs'),
     field_locations: db.collection('field_locations'),
     leave_requests: db.collection('leave_requests'),
+    login_logs: db.collection('login_logs'),
     counters: db.collection('counters'),
   };
 }
@@ -57,7 +58,7 @@ export async function getNextId(sequenceName) {
 
 export async function initSchema() {
   const db = await connectMongo();
-  const { users, settings, attendance_logs, field_locations, leave_requests } = cols();
+  const { users, settings, attendance_logs, field_locations, leave_requests, login_logs } = cols();
 
   await Promise.all([
     users.createIndex({ id: 1 }, { unique: true }),
@@ -72,6 +73,8 @@ export async function initSchema() {
     field_locations.createIndex({ user_id: 1, work_date: 1 }),
     leave_requests.createIndex({ id: 1 }, { unique: true }),
     leave_requests.createIndex({ user_id: 1, leave_date: 1 }),
+    login_logs.createIndex({ id: 1 }, { unique: true }),
+    login_logs.createIndex({ user_id: 1, logged_in_at: -1 }),
   ]);
 
   await ensureDefaultUsers();
