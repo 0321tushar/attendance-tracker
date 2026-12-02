@@ -285,37 +285,44 @@ export default function DashboardPage() {
     setFeedback(null);
     setSubmitting(true);
 
-    let activeCoords = coords;
+    let activeCoords = null;
+    setFeedback({ type: 'info', text: 'Detecting live GPS location...' });
 
-    // Strict GPS Enforcement for Field Mode:
-    if (workMode === 'field' && !activeCoords?.lat) {
-      setFeedback({ type: 'info', text: 'Detecting live GPS location...' });
-      try {
-        const captured = await new Promise((resolve, reject) => {
-          if (!navigator.geolocation) return reject(new Error('HTML5 Geolocation is not supported.'));
-          navigator.geolocation.getCurrentPosition(
-            (pos) => resolve({
-              lat: Number(pos.coords.latitude.toFixed(5)),
-              lng: Number(pos.coords.longitude.toFixed(5)),
-              label: 'Live GPS',
+    try {
+      const captured = await new Promise((resolve, reject) => {
+        if (!navigator.geolocation) return reject(new Error('Location/GPS is not supported by your browser.'));
+        navigator.geolocation.getCurrentPosition(
+          (pos) =>
+            resolve({
+              lat: Number(pos.coords.latitude.toFixed(6)),
+              lng: Number(pos.coords.longitude.toFixed(6)),
             }),
-            (err) => {
-              let msg = 'Failed to acquire GPS location.';
-              if (err.code === err.PERMISSION_DENIED) msg = 'Location permission was denied. Please allow GPS to start shift.';
-              else if (err.code === err.POSITION_UNAVAILABLE) msg = 'Device GPS is turned OFF. Turn on location services.';
-              else if (err.code === err.TIMEOUT) msg = 'GPS request timed out.';
-              reject(new Error(msg));
-            },
-            { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
-          );
-        });
-        activeCoords = captured;
-        setCoords(captured);
-      } catch (gpsErr) {
-        setFeedback({ type: 'error', text: `GPS Mandatory: ${gpsErr.message}` });
-        setSubmitting(false);
-        return;
-      }
+          (err) => {
+            let msg = 'Failed to capture GPS location.';
+            if (err.code === err.PERMISSION_DENIED) {
+              msg = 'Location permission denied. Please allow location access to Punch In.';
+            } else if (err.code === err.POSITION_UNAVAILABLE) {
+              msg = 'Device GPS is turned OFF. Please turn ON location services to Punch In.';
+            } else if (err.code === err.TIMEOUT) {
+              msg = 'Location request timed out. Please try again.';
+            }
+            reject(new Error(msg));
+          },
+          { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+        );
+      });
+      activeCoords = captured;
+      setCoords(captured);
+    } catch (gpsErr) {
+      setFeedback({ type: 'error', text: `Location Required: ${gpsErr.message}` });
+      setSubmitting(false);
+      return;
+    }
+
+    if (!activeCoords?.lat || !activeCoords?.lng) {
+      setFeedback({ type: 'error', text: 'Location is strictly mandatory to Punch In.' });
+      setSubmitting(false);
+      return;
     }
 
     try {
@@ -323,24 +330,15 @@ export default function DashboardPage() {
         method: 'POST',
         body: JSON.stringify({
           workMode,
-          plannedDestination:
-            workMode === 'field'
-              ? plannedDestination
-              : officeWork.trim() || settings?.office_name,
-          customerName: workMode === 'field' ? customerName : undefined,
-          customerPhone: workMode === 'field' ? customerPhone : undefined,
-          customerAddress: workMode === 'field' ? customerAddress : undefined,
-          latitude: activeCoords?.lat,
-          longitude: activeCoords?.lng,
-          address:
-            workMode === 'field'
-              ? customerAddress || activeCoords?.label || plannedDestination
-              : activeCoords?.label || settings?.office_name,
+          plannedDestination: officeWork.trim() || undefined,
+          latitude: activeCoords.lat,
+          longitude: activeCoords.lng,
           photo: checkInPhoto,
         }),
       });
       setCheckInPhoto(null);
-      setFeedback({ type: 'success', text: 'Shift started. Have a productive day.' });
+      setOfficeWork('');
+      setFeedback({ type: 'success', text: 'Punched in with live GPS! Your shift has started.' });
       await loadAll();
     } catch (err) {
       setFeedback({ type: 'error', text: err.message });
@@ -741,194 +739,88 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* Not Checked In Form */}
+        {/* Simple 1-Click Punch In */}
         {!todayLog && (
           <form onSubmit={handleClockIn} className="mt-5 space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Work mode</label>
-              <div className="mt-1.5 grid max-w-md grid-cols-2 gap-2.5">
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-slate-900">Ready to start today&apos;s work?</p>
+                  <p className="text-xs text-slate-600">
+                    Click <strong>Punch In</strong> below — your live GPS location and street address will be captured automatically. (Location is strictly required.)
+                  </p>
+                  {coords && (
+                    <p className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
+                      <MapPin className="h-3.5 w-3.5" />
+                      <span>GPS Ready: {coords.label || `${coords.lat}, ${coords.lng}`}</span>
+                    </p>
+                  )}
+                </div>
+
                 <button
-                  type="button"
-                  onClick={() => setWorkMode('office')}
-                  className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-xs font-medium transition ${workMode === 'office'
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
+                  type="submit"
+                  disabled={submitting}
+                  className="shrink-0 inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-indigo-700 active:scale-[0.99] disabled:opacity-60"
                 >
-                  <Building2 className="h-4 w-4" />
-                  <span>Work from Office</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWorkMode('field')}
-                  className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-xs font-medium transition ${workMode === 'field'
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                >
-                  <Navigation className="h-4 w-4" />
-                  <span>Field Work</span>
+                  <MapPin className="h-4 w-4" />
+                  <span>{submitting ? 'Detecting GPS & Punching In...' : '📍 Punch In (Start Work)'}</span>
                 </button>
               </div>
             </div>
 
-            {workMode === 'office' ? (
-              <div className="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">
-                    Office Location
-                  </label>
-                  <div className="mt-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
-                    <span className="font-medium text-slate-900">{settings?.office_name}</span>{' '}
-                    <span className="text-slate-400">
-                      (Geofence {settings?.office_radius_m || 500}m)
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">
-                    Today&apos;s Office Work / Desk (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={officeWork}
-                    onChange={(e) => setOfficeWork(e.target.value)}
-                    placeholder="e.g. Dispatch desk, client calls, reporting"
-                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-slate-50/50 p-4 sm:grid-cols-2">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">
-                    Contact Person Name (where going)
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="e.g. Rajesh Malhotra"
-                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">
-                    Contact Number
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    placeholder="e.g. +91 98102 44120"
-                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs tabular-nums text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">
-                    Customer Location (Where to go)
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={plannedDestination}
-                    onChange={(e) => setPlannedDestination(e.target.value)}
-                    placeholder="e.g. DLF CyberHub — Tower B, Gurugram"
-                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">
-                    Full Visit Address
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={customerAddress}
-                    onChange={(e) => setCustomerAddress(e.target.value)}
-                    placeholder="e.g. Tower B, 4th Floor, DLF CyberHub, Phase 2"
-                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs">
-                  <MapPin className="h-4 w-4 text-slate-500" />
-                  {coords ? (
-                    <span className="font-medium tabular-nums text-slate-900">
-                      GPS attached: {coords.label || 'GPS'} ({coords.lat}, {coords.lng})
-                    </span>
-                  ) : (
-                    <span className="text-slate-600">
-                      Attach GPS coordinates to pin your location on the live map.
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">
+                  Work Mode
+                </label>
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    disabled={locating}
-                    onClick={() =>
-                      captureBrowserGps((g) => setCoords({ lat: g.lat, lng: g.lng, label: 'Live GPS' }))
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                    onClick={() => setWorkMode('field')}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
+                      workMode === 'field'
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
                   >
-                    <Crosshair className="h-3.5 w-3.5" />
-                    <span>{locating ? 'Locating...' : 'Capture browser GPS'}</span>
+                    <Navigation className="h-3.5 w-3.5" />
+                    <span>Field Work</span>
                   </button>
-
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      const preset = PRESET_LOCATIONS.find((p) => p.label === e.target.value);
-                      if (preset) {
-                        setCoords({ lat: preset.lat, lng: preset.lng, label: preset.label });
-                        if (workMode === 'field') {
-                          if (!plannedDestination) setPlannedDestination(preset.label);
-                          if (!customerAddress) setCustomerAddress(preset.address);
-                        }
-                      }
-                    }}
-                    className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600 focus:border-slate-900 focus:outline-none"
+                  <button
+                    type="button"
+                    onClick={() => setWorkMode('office')}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
+                      workMode === 'office'
+                        ? 'border-slate-900 bg-slate-900 text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
                   >
-                    <option value="">Demo location preset...</option>
-                    {PRESET_LOCATIONS.map((p) => (
-                      <option key={p.label} value={p.label}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
+                    <Building2 className="h-3.5 w-3.5" />
+                    <span>Office</span>
+                  </button>
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">
+                  Office / Site Note (optional)
+                </label>
+                <input
+                  type="text"
+                  value={officeWork}
+                  onChange={(e) => setOfficeWork(e.target.value)}
+                  placeholder="Leave blank to auto-fill from GPS address"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
+                />
               </div>
             </div>
 
             <CameraCapture
               value={checkInPhoto}
               onChange={setCheckInPhoto}
-              label="Selfie / Office Site Photo Proof (1st Office)"
+              label="Selfie / Site Photo Proof (optional)"
               defaultFacing="user"
             />
-
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={submitting}
-                className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-medium text-white transition hover:bg-slate-800 disabled:opacity-60"
-              >
-                <LogIn className="h-4 w-4" />
-                <span>{submitting ? 'Starting shift...' : 'Start Shift (Clock In)'}</span>
-              </button>
-            </div>
           </form>
         )}
 

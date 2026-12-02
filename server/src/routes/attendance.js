@@ -59,12 +59,11 @@ router.post('/check-in', authenticate, async (req, res) => {
     return res.status(400).json({ error: 'Work mode must be office or field' });
   }
 
-  const isFieldDuty = workMode === 'field' || req.user.work_type === 'field';
   const hasCoords = isValidCoord(latitude, longitude);
 
-  if (isFieldDuty && !hasCoords) {
+  if (!hasCoords) {
     return res.status(400).json({
-      error: 'Live GPS location is strictly mandatory to check in for field duty. Please turn ON device GPS and grant browser permissions.',
+      error: 'Live GPS location is strictly mandatory to Punch In. Please turn ON device GPS and allow browser location permissions.',
     });
   }
 

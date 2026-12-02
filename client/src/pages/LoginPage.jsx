@@ -141,58 +141,14 @@ export default function LoginPage() {
     });
   };
 
-  const doLogin = async (loginEmail, loginPassword, overrideRole = roleMode) => {
+  const doLogin = async (loginEmail, loginPassword) => {
     setError('');
-    setStatusMessage('');
+    setStatusMessage('Signing in...');
     setSubmitting(true);
 
-    let lat = gpsCoords?.lat || null;
-    let lng = gpsCoords?.lng || null;
-
-    // 1. Mandatory Geolocation for Field Staff (if not already attached)
-    if (overrideRole === 'field' && (!lat || !lng)) {
-      setStatusMessage('Detecting GPS Location (High Accuracy)...');
-      try {
-        const coords = await captureStrictGps();
-        lat = coords.lat;
-        lng = coords.lng;
-        setGpsCoords(coords);
-        setStatusMessage(`GPS Location verified (±${coords.accuracy}m). Signing in...`);
-      } catch (gpsErr) {
-        // STRICTLY BLOCK LOGIN!
-        setError(gpsErr.message);
-        setSubmitting(false);
-        setStatusMessage('');
-        return;
-      }
-    } else if (overrideRole !== 'field') {
-      // Admin / Office: Try to read GPS silently if available, but don't block
-      setStatusMessage('Verifying credentials...');
-      if (!lat || !lng) {
-        if (navigator.geolocation) {
-          try {
-            const coords = await new Promise((res) => {
-              navigator.geolocation.getCurrentPosition(
-                (p) => res({ lat: p.coords.latitude, lng: p.coords.longitude }),
-                () => res({ lat: null, lng: null }),
-                { enableHighAccuracy: false, timeout: 3000 }
-              );
-            });
-            lat = coords.lat;
-            lng = coords.lng;
-          } catch (_) {}
-        }
-      }
-    }
-
-    // 2. Submit credentials + coordinates + user-agent in a single request
     try {
       await login(loginEmail, loginPassword, {
-        latitude: lat,
-        longitude: lng,
         deviceInfo: navigator.userAgent,
-        autoPunchIn: autoPunchIn,
-        notes: loginNote,
       });
       navigate('/', { replace: true });
     } catch (err) {
@@ -390,39 +346,13 @@ export default function LoginPage() {
               </div>
             </div>
 
-            {/* Field Staff Options */}
-            {roleMode === 'field' && (
-              <div className="space-y-2 rounded-xl bg-slate-50 p-3 text-xs border border-slate-200/80">
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={autoPunchIn}
-                    onChange={(e) => setAutoPunchIn(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  <span className="font-medium text-slate-800">
-                    Auto Punch-In shift with captured GPS
-                  </span>
-                </label>
-                <input
-                  type="text"
-                  value={loginNote}
-                  onChange={(e) => setLoginNote(e.target.value)}
-                  placeholder="Optional site note (e.g. Connaught Place Client)"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
-            )}
-
             <button
               type="submit"
               disabled={submitting}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-indigo-700 active:scale-[0.99] disabled:opacity-60 shadow-sm"
             >
               <span>
-                {submitting
-                  ? (statusMessage || 'Signing in...')
-                  : (roleMode === 'field' ? 'Detect GPS & Punch In' : 'Sign In')}
+                {submitting ? (statusMessage || 'Signing in...') : 'Sign In'}
               </span>
               {!submitting && <ArrowRight className="h-4 w-4" />}
             </button>
