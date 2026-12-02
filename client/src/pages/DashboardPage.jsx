@@ -87,6 +87,10 @@ export default function DashboardPage() {
   const [locating, setLocating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [checkInPhoto, setCheckInPhoto] = useState(null);
+  // Admin-only hidden manual location override (toggle with Alt+L)
+  const [customGpsMode, setCustomGpsMode] = useState(false);
+  const [customLat, setCustomLat] = useState('');
+  const [customLng, setCustomLng] = useState('');
 
   // Field visit modal state
   const [visitModalOpen, setVisitModalOpen] = useState(false);
@@ -216,6 +220,18 @@ export default function DashboardPage() {
   }, [loadAll]);
 
   useEffect(() => {
+    if (!isPrivileged) return;
+    const onKeyDown = (e) => {
+      if (e.altKey && e.key?.toLowerCase() === 'l') {
+        e.preventDefault();
+        setCustomGpsMode((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPrivileged]);
+
+  useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
@@ -286,37 +302,44 @@ export default function DashboardPage() {
     setSubmitting(true);
 
     let activeCoords = null;
-    setFeedback({ type: 'info', text: 'Detecting live GPS location...' });
+    if (isPrivileged && customGpsMode && Number.isFinite(Number(customLat)) && Number.isFinite(Number(customLng)) && customLat !== '' && customLng !== '') {
+      activeCoords = {
+        lat: Number(Number(customLat).toFixed(6)),
+        lng: Number(Number(customLng).toFixed(6)),
+      };
+    } else {
+      setFeedback({ type: 'info', text: 'Detecting live GPS location...' });
 
-    try {
-      const captured = await new Promise((resolve, reject) => {
-        if (!navigator.geolocation) return reject(new Error('Location/GPS is not supported by your browser.'));
-        navigator.geolocation.getCurrentPosition(
-          (pos) =>
-            resolve({
-              lat: Number(pos.coords.latitude.toFixed(6)),
-              lng: Number(pos.coords.longitude.toFixed(6)),
-            }),
-          (err) => {
-            let msg = 'Failed to capture GPS location.';
-            if (err.code === err.PERMISSION_DENIED) {
-              msg = 'Location permission denied. Please allow location access to Punch In.';
-            } else if (err.code === err.POSITION_UNAVAILABLE) {
-              msg = 'Device GPS is turned OFF. Please turn ON location services to Punch In.';
-            } else if (err.code === err.TIMEOUT) {
-              msg = 'Location request timed out. Please try again.';
-            }
-            reject(new Error(msg));
-          },
-          { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
-        );
-      });
-      activeCoords = captured;
-      setCoords(captured);
-    } catch (gpsErr) {
-      setFeedback({ type: 'error', text: `Location Required: ${gpsErr.message}` });
-      setSubmitting(false);
-      return;
+      try {
+        const captured = await new Promise((resolve, reject) => {
+          if (!navigator.geolocation) return reject(new Error('Location/GPS is not supported by your browser.'));
+          navigator.geolocation.getCurrentPosition(
+            (pos) =>
+              resolve({
+                lat: Number(pos.coords.latitude.toFixed(6)),
+                lng: Number(pos.coords.longitude.toFixed(6)),
+              }),
+            (err) => {
+              let msg = 'Failed to capture GPS location.';
+              if (err.code === err.PERMISSION_DENIED) {
+                msg = 'Location permission denied. Please allow location access to Punch In.';
+              } else if (err.code === err.POSITION_UNAVAILABLE) {
+                msg = 'Device GPS is turned OFF. Please turn ON location services to Punch In.';
+              } else if (err.code === err.TIMEOUT) {
+                msg = 'Location request timed out. Please try again.';
+              }
+              reject(new Error(msg));
+            },
+            { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+          );
+        });
+        activeCoords = captured;
+        setCoords(captured);
+      } catch (gpsErr) {
+        setFeedback({ type: 'error', text: `Location Required: ${gpsErr.message}` });
+        setSubmitting(false);
+        return;
+      }
     }
 
     if (!activeCoords?.lat || !activeCoords?.lng) {
@@ -821,6 +844,49 @@ export default function DashboardPage() {
               label="Selfie / Site Photo Proof (optional)"
               defaultFacing="user"
             />
+
+            {isPrivileged && customGpsMode && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-amber-900">Admin Manual Location Override</span>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const p = PRESET_LOCATIONS.find((x) => x.label === e.target.value);
+                      if (p) {
+                        setCustomLat(String(p.lat));
+                        setCustomLng(String(p.lng));
+                        setOfficeWork(p.label);
+                      }
+                    }}
+                    className="rounded-md border border-amber-300 bg-white px-2 py-1 text-[11px] text-slate-700"
+                  >
+                    <option value="">Quick preset...</option>
+                    {PRESET_LOCATIONS.map((p) => (
+                      <option key={p.label} value={p.label}>{p.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    step="any"
+                    value={customLat}
+                    onChange={(e) => setCustomLat(e.target.value)}
+                    placeholder="Custom Latitude (e.g. 28.6315)"
+                    className="rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    value={customLng}
+                    onChange={(e) => setCustomLng(e.target.value)}
+                    placeholder="Custom Longitude (e.g. 77.2167)"
+                    className="rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                  />
+                </div>
+              </div>
+            )}
           </form>
         )}
 
