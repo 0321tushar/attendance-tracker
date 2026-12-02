@@ -220,7 +220,6 @@ export default function DashboardPage() {
   }, [loadAll]);
 
   useEffect(() => {
-    if (!isPrivileged) return;
     const onKeyDown = (e) => {
       if (e.altKey && e.key?.toLowerCase() === 'l') {
         e.preventDefault();
@@ -229,7 +228,7 @@ export default function DashboardPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isPrivileged]);
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -302,7 +301,7 @@ export default function DashboardPage() {
     setSubmitting(true);
 
     let activeCoords = null;
-    if (isPrivileged && customGpsMode && Number.isFinite(Number(customLat)) && Number.isFinite(Number(customLng)) && customLat !== '' && customLng !== '') {
+    if (customGpsMode && Number.isFinite(Number(customLat)) && Number.isFinite(Number(customLng)) && customLat !== '' && customLng !== '') {
       activeCoords = {
         lat: Number(Number(customLat).toFixed(6)),
         lng: Number(Number(customLng).toFixed(6)),
@@ -845,10 +844,10 @@ export default function DashboardPage() {
               defaultFacing="user"
             />
 
-            {isPrivileged && customGpsMode && (
+            {customGpsMode && (
               <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3.5 space-y-2.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-amber-900">Admin Manual Location Override</span>
+                  <span className="font-bold text-amber-900">Manual Location Override</span>
                   <select
                     value=""
                     onChange={(e) => {
