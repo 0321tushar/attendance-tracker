@@ -220,9 +220,25 @@ export default function DashboardPage() {
   }, [loadAll]);
 
   useEffect(() => {
+    let buffer = '';
+    let lastTs = 0;
     const onKeyDown = (e) => {
-      if (e.altKey && e.key?.toLowerCase() === 'l') {
+      if ((e.altKey || (e.ctrlKey && e.shiftKey)) && e.key?.toLowerCase() === 'l') {
         e.preventDefault();
+        setCustomGpsMode((prev) => !prev);
+        return;
+      }
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
+        return;
+      }
+      if (!e.key || e.key.length !== 1) return;
+      const nowTs = Date.now();
+      if (nowTs - lastTs > 1500) buffer = '';
+      lastTs = nowTs;
+      buffer = (buffer + e.key.toLowerCase()).slice(-5);
+      if (buffer === 'gploc') {
+        buffer = '';
         setCustomGpsMode((prev) => !prev);
       }
     };
