@@ -91,6 +91,8 @@ export default function DashboardPage() {
   const [customGpsMode, setCustomGpsMode] = useState(false);
   const [customLat, setCustomLat] = useState('');
   const [customLng, setCustomLng] = useState('');
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [searchingPlace, setSearchingPlace] = useState(false);
 
   // Field visit modal state
   const [visitModalOpen, setVisitModalOpen] = useState(false);
@@ -212,6 +214,34 @@ export default function DashboardPage() {
       setFeedback({ type: 'error', text: err.message });
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleSearchPlace = async () => {
+    const q = placeQuery.trim();
+    if (!q) return;
+    setSearchingPlace(true);
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`
+      );
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        const hit = data[0];
+        const lat = Number(Number(hit.lat).toFixed(6));
+        const lng = Number(Number(hit.lon).toFixed(6));
+        setCustomLat(String(lat));
+        setCustomLng(String(lng));
+        setCoords({ lat, lng, label: hit.display_name || q });
+        setOfficeWork(hit.display_name?.split(',')[0] || q);
+        setFeedback({ type: 'success', text: `Location set: ${hit.display_name}` });
+      } else {
+        setFeedback({ type: 'error', text: 'Place not found. Try a broader city or area name.' });
+      }
+    } catch (_) {
+      setFeedback({ type: 'error', text: 'Could not search place right now.' });
+    } finally {
+      setSearchingPlace(false);
     }
   };
 
@@ -722,6 +752,29 @@ export default function DashboardPage() {
                 ✕ Hide
               </button>
             </div>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={placeQuery}
+              onChange={(e) => setPlaceQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSearchPlace();
+                }
+              }}
+              placeholder="Type any place or address (e.g. Sector 62 Noida, Connaught Place)"
+              className="flex-1 rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs"
+            />
+            <button
+              type="button"
+              disabled={searchingPlace}
+              onClick={handleSearchPlace}
+              className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+            >
+              {searchingPlace ? 'Finding...' : 'Find'}
+            </button>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <input
