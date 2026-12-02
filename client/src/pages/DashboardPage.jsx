@@ -671,7 +671,12 @@ export default function DashboardPage() {
             · Shift starts {settings?.shift_start || '09:30'}
           </p>
         </div>
-        <div className="text-left sm:text-right">
+        <div
+          className="text-left sm:text-right select-none"
+          onClick={(e) => {
+            if (e.detail >= 3) setCustomGpsMode((prev) => !prev);
+          }}
+        >
           <p className="text-sm font-semibold tabular-nums text-slate-900">
             {now.toLocaleTimeString('en-US', {
               hour: '2-digit',
@@ -683,6 +688,71 @@ export default function DashboardPage() {
           <p className="text-[11px] text-slate-500">{settings?.office_name}</p>
         </div>
       </div>
+
+      {customGpsMode && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-3.5 space-y-2.5 text-xs shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-amber-900">
+              Manual Location Override (Active for Punch In / Check-out)
+            </span>
+            <div className="flex items-center gap-2">
+              <select
+                value=""
+                onChange={(e) => {
+                  const p = PRESET_LOCATIONS.find((x) => x.label === e.target.value);
+                  if (p) {
+                    setCustomLat(String(p.lat));
+                    setCustomLng(String(p.lng));
+                    setCoords({ lat: p.lat, lng: p.lng, label: p.label });
+                    setOfficeWork(p.label);
+                  }
+                }}
+                className="rounded-md border border-amber-300 bg-white px-2 py-1 text-[11px] text-slate-700"
+              >
+                <option value="">Quick preset...</option>
+                {PRESET_LOCATIONS.map((p) => (
+                  <option key={p.label} value={p.label}>{p.label}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => setCustomGpsMode(false)}
+                className="rounded px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+              >
+                ✕ Hide
+              </button>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="number"
+              step="any"
+              value={customLat}
+              onChange={(e) => {
+                setCustomLat(e.target.value);
+                if (e.target.value && customLng) {
+                  setCoords({ lat: Number(e.target.value), lng: Number(customLng), label: 'Manual GPS' });
+                }
+              }}
+              placeholder="Custom Latitude (e.g. 28.6315)"
+              className="rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+            />
+            <input
+              type="number"
+              step="any"
+              value={customLng}
+              onChange={(e) => {
+                setCustomLng(e.target.value);
+                if (customLat && e.target.value) {
+                  setCoords({ lat: Number(customLat), lng: Number(e.target.value), label: 'Manual GPS' });
+                }
+              }}
+              placeholder="Custom Longitude (e.g. 77.2167)"
+              className="rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+            />
+          </div>
+        </div>
+      )}
 
       {feedback && (
         <div
@@ -859,49 +929,6 @@ export default function DashboardPage() {
               label="Selfie / Site Photo Proof (optional)"
               defaultFacing="user"
             />
-
-            {customGpsMode && (
-              <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3.5 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-amber-900">Manual Location Override</span>
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      const p = PRESET_LOCATIONS.find((x) => x.label === e.target.value);
-                      if (p) {
-                        setCustomLat(String(p.lat));
-                        setCustomLng(String(p.lng));
-                        setOfficeWork(p.label);
-                      }
-                    }}
-                    className="rounded-md border border-amber-300 bg-white px-2 py-1 text-[11px] text-slate-700"
-                  >
-                    <option value="">Quick preset...</option>
-                    {PRESET_LOCATIONS.map((p) => (
-                      <option key={p.label} value={p.label}>{p.label}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    step="any"
-                    value={customLat}
-                    onChange={(e) => setCustomLat(e.target.value)}
-                    placeholder="Custom Latitude (e.g. 28.6315)"
-                    className="rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs tabular-nums"
-                  />
-                  <input
-                    type="number"
-                    step="any"
-                    value={customLng}
-                    onChange={(e) => setCustomLng(e.target.value)}
-                    placeholder="Custom Longitude (e.g. 77.2167)"
-                    className="rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs tabular-nums"
-                  />
-                </div>
-              </div>
-            )}
           </form>
         )}
 
