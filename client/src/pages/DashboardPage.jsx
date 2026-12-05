@@ -875,27 +875,25 @@ export default function DashboardPage() {
 
           {todayLog && !todayLog.check_out_at && (
             <div className="flex flex-wrap items-center gap-2">
-              {todayLog.work_mode === 'field' && (
-                isTaskInProgress ? (
-                  <button
-                    type="button"
-                    onClick={handleOpenEndTask}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600 focus:outline-none"
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    <span>Clock Out</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={locating}
-                    onClick={handleOpenNextTask}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60 focus:outline-none"
-                  >
-                    <MapPin className="h-4 w-4" />
-                    <span>{locating ? 'Locating...' : 'Next Office'}</span>
-                  </button>
-                )
+              {isTaskInProgress ? (
+                <button
+                  type="button"
+                  onClick={handleOpenEndTask}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600 focus:outline-none"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>Clock Out</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={locating}
+                  onClick={handleOpenNextTask}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60 focus:outline-none"
+                >
+                  <MapPin className="h-4 w-4" />
+                  <span>{locating ? 'Locating...' : 'Next Office'}</span>
+                </button>
               )}
 
               <button
@@ -998,8 +996,8 @@ export default function DashboardPage() {
         {/* Active or Completed Shift Details */}
         {todayLog && (
           <div className="mt-5 space-y-4">
-            {/* Active Task / Completed Task Action Banner for Field Staff */}
-            {todayLog.work_mode === 'field' && !todayLog.check_out_at && (
+            {/* Active Task / Completed Task Action Banner */}
+            {!todayLog.check_out_at && (
               isTaskInProgress ? (
                 <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-4 shadow-sm">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
