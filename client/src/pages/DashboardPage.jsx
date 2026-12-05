@@ -701,21 +701,31 @@ export default function DashboardPage() {
             · Shift starts {settings?.shift_start || '09:30'}
           </p>
         </div>
-        <div
-          className="text-left sm:text-right select-none"
-          onClick={(e) => {
-            if (e.detail >= 3) setCustomGpsMode((prev) => !prev);
-          }}
-        >
-          <p className="text-sm font-semibold tabular-nums text-slate-900">
-            {now.toLocaleTimeString('en-US', {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-              hour12: true,
-            })}
-          </p>
-          <p className="text-[11px] text-slate-500">{settings?.office_name}</p>
+        <div className="flex items-center gap-3">
+          <div
+            className="text-left sm:text-right select-none"
+            onClick={(e) => {
+              if (e.detail >= 3) setCustomGpsMode((prev) => !prev);
+            }}
+          >
+            <p className="text-sm font-semibold tabular-nums text-slate-900">
+              {now.toLocaleTimeString('en-US', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: true,
+              })}
+            </p>
+            <p className="text-[11px] text-slate-500">{settings?.office_name}</p>
+          </div>
+          <button
+            type="button"
+            onClick={logout}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Logout</span>
+          </button>
         </div>
       </div>
 
@@ -873,7 +883,7 @@ export default function DashboardPage() {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600 focus:outline-none"
                   >
                     <CheckCircle2 className="h-4 w-4" />
-                    <span>🚪 Clock Out of Office</span>
+                    <span>Clock Out</span>
                   </button>
                 ) : (
                   <button
@@ -883,18 +893,18 @@ export default function DashboardPage() {
                     className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60 focus:outline-none"
                   >
                     <MapPin className="h-4 w-4" />
-                    <span>{locating ? 'Locating...' : '📍 Locate & Start 2nd Office Work'}</span>
+                    <span>{locating ? 'Locating...' : 'Next Office'}</span>
                   </button>
                 )
               )}
 
               <button
                 type="button"
-                onClick={() => openClockOut(false)}
+                onClick={() => openClockOut(user?.role !== 'admin')}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
               >
                 <LogOut className="h-3.5 w-3.5 text-slate-500" />
-                <span>🏁 End Shift (Done for Day)</span>
+                <span>End Shift</span>
               </button>
             </div>
           )}
@@ -924,7 +934,7 @@ export default function DashboardPage() {
                   className="shrink-0 inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-indigo-700 active:scale-[0.99] disabled:opacity-60"
                 >
                   <MapPin className="h-4 w-4" />
-                  <span>{submitting ? 'Detecting GPS & Punching In...' : '📍 Punch In (Start Work)'}</span>
+                  <span>{submitting ? 'Detecting GPS...' : 'Punch In'}</span>
                 </button>
               </div>
             </div>
@@ -1036,7 +1046,7 @@ export default function DashboardPage() {
                       className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-xs font-bold text-white shadow hover:bg-amber-600 transition active:scale-[0.99]"
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      <span>🚪 Clock Out of this Office</span>
+                      <span>Clock Out</span>
                     </button>
                   </div>
                 </div>
@@ -1068,15 +1078,15 @@ export default function DashboardPage() {
                         className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-xs font-bold text-white shadow hover:bg-blue-700 transition disabled:opacity-60 active:scale-[0.99]"
                       >
                         <MapPin className="h-4 w-4" />
-                        <span>{locating ? 'Locating...' : '📍 Locate & Start 2nd Office Work'}</span>
+                        <span>{locating ? 'Locating...' : 'Next Office'}</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => openClockOut(false)}
+                        onClick={() => openClockOut(user?.role !== 'admin')}
                         className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 transition"
                       >
                         <LogOut className="h-4 w-4 text-slate-500" />
-                        <span>🏁 End Shift</span>
+                        <span>End Shift</span>
                       </button>
                     </div>
                   </div>
