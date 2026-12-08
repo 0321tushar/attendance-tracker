@@ -6,6 +6,7 @@ import DashboardPage from './pages/DashboardPage';
 import LiveMapPage from './pages/LiveMapPage';
 import AttendancePage from './pages/AttendancePage';
 import TeamPage from './pages/TeamPage';
+import WorkDetailsPage from './pages/WorkDetailsPage';
 import DevWatermark from './components/DevWatermark';
 
 function RequireAuth({ children, roles }) {
@@ -45,6 +46,7 @@ export default function App() {
             }
           >
             <Route path="/" element={<DashboardPage />} />
+            <Route path="/work-details" element={<WorkDetailsPage />} />
             <Route
               path="/live-map"
               element={

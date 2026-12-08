@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   ClipboardList,
+  Clock,
   Compass,
   LogOut,
   MapPin,
@@ -15,6 +16,7 @@ import InstallAppButton from './InstallAppButton';
 
 const NAV_ITEMS = [
   { to: '/', label: 'My Shift & Overview', icon: Compass, roles: ['admin', 'employee'] },
+  { to: '/work-details', label: 'Work Details & Timeline', icon: Clock, roles: ['admin', 'employee'] },
   { to: '/live-map', label: 'Live Field & Office Map', icon: MapPin, roles: ['admin'] },
   { to: '/attendance', label: 'Attendance & Reports', icon: ClipboardList, roles: ['admin', 'employee'] },
   { to: '/team', label: 'Team & Office Policy', icon: Users, roles: ['admin'] },
