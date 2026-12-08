@@ -413,19 +413,23 @@ export default function DashboardPage() {
 
     setSubmitting(true);
     try {
+      const custName = startWorkForm.customerName.trim();
+      const autoPlace =
+        startWorkForm.resolvedAddress
+          ? startWorkForm.resolvedAddress.split(',')[0].trim()
+          : 'Work Location';
       await apiFetch('/attendance/check-in', {
         method: 'POST',
         body: JSON.stringify({
           workMode,
-          plannedDestination:
-            startWorkForm.destinationName.trim() || startWorkForm.resolvedAddress || undefined,
-          customerName: startWorkForm.customerName.trim() || undefined,
-          customerPhone: startWorkForm.customerPhone.trim() || undefined,
-          customerAddress:
-            startWorkForm.customerAddress.trim() || startWorkForm.resolvedAddress || undefined,
+          plannedDestination: custName
+            ? `${custName}${startWorkForm.purpose.trim() ? ` — ${startWorkForm.purpose.trim()}` : ''}`
+            : autoPlace,
+          customerName: custName || undefined,
+          customerAddress: startWorkForm.resolvedAddress || undefined,
           latitude: latNum,
           longitude: lngNum,
-          address: startWorkForm.resolvedAddress || startWorkForm.customerAddress.trim() || undefined,
+          address: startWorkForm.resolvedAddress || undefined,
           photo: checkInPhoto,
         }),
       });
@@ -802,15 +806,20 @@ export default function DashboardPage() {
     setSubmitting(true);
 
     try {
+      const custName = nextTaskForm.customerName.trim();
+      const autoDest =
+        custName ||
+        nextTaskForm.destinationName.trim() ||
+        (nextTaskForm.resolvedAddress ? nextTaskForm.resolvedAddress.split(',')[0].trim() : '2nd Work');
       await apiFetch('/locations/visit', {
         method: 'POST',
         body: JSON.stringify({
-          visitType: nextTaskForm.visitType,
-          destinationName: nextTaskForm.destinationName,
-          customerName: nextTaskForm.customerName,
-          customerPhone: nextTaskForm.customerPhone,
-          customerAddress: nextTaskForm.customerAddress,
-          purpose: nextTaskForm.purpose.trim() || 'Started next task/office visit',
+          visitType: 'heading_to',
+          destinationName: autoDest,
+          customerName: custName || undefined,
+          customerAddress:
+            nextTaskForm.resolvedAddress || nextTaskForm.customerAddress.trim() || 'Live GPS',
+          purpose: nextTaskForm.purpose.trim() || '2nd work visit',
           latitude: Number(nextTaskForm.lat),
           longitude: Number(nextTaskForm.lng),
           photo: nextTaskPhoto,
@@ -820,7 +829,7 @@ export default function DashboardPage() {
       setNextTaskPhoto(null);
       setFeedback({
         type: 'success',
-        text: `Next task for "${nextTaskForm.destinationName}" started successfully.`,
+        text: `2nd work for "${autoDest}" started successfully.`,
       });
       await loadAll();
     } catch (err) {
@@ -841,47 +850,49 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-            {getGreeting()}, {user?.name?.split(' ')[0]}
-          </h1>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {now.toLocaleDateString('en-US', {
-              weekday: 'long',
-              month: 'long',
-              day: 'numeric',
-              year: 'numeric',
-            })}{' '}
-            · Shift starts {settings?.shift_start || '09:30'}
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div
-            className="text-left sm:text-right select-none"
-            onClick={(e) => {
-              if (e.detail >= 3) setCustomGpsMode((prev) => !prev);
-            }}
-          >
-            <p className="text-sm font-semibold tabular-nums text-slate-900">
-              {now.toLocaleTimeString('en-US', {
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-                hour12: true,
+      {/* AttendPro Navy Header Banner */}
+      <div className="rounded-2xl bg-[#0B1F3A] px-6 py-5 text-white shadow-sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-xs font-medium text-blue-200">
+              {user?.employee_code ? `Employee ID ${user.employee_code} · ` : ''}
+              {now.toLocaleDateString('en-US', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
               })}
             </p>
-            <p className="text-[11px] text-slate-500">{settings?.office_name}</p>
+            <h1 className="mt-0.5 text-xl font-bold tracking-tight text-white">
+              {getGreeting()}, {user?.name?.split(' ')[0]}
+            </h1>
           </div>
-          <button
-            type="button"
-            onClick={logout}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span>Logout</span>
-          </button>
+
+          <div className="flex items-center gap-3">
+            <div
+              className="text-left sm:text-right select-none"
+              onClick={(e) => {
+                if (e.detail >= 3) setCustomGpsMode((prev) => !prev);
+              }}
+            >
+              <p className="text-sm font-semibold tabular-nums text-white">
+                {now.toLocaleTimeString('en-US', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                  hour12: true,
+                })}
+              </p>
+              <p className="text-[11px] text-blue-200">{settings?.office_name}</p>
+            </div>
+            <button
+              type="button"
+              onClick={logout}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Logout</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -2092,17 +2103,18 @@ export default function DashboardPage() {
         </form>
       </Modal>
 
-      {/* Start Work Modal (1st Work / Auto-GPS) */}
+      {/* Start Work Modal (1st Work / Auto-GPS — Simple 2-field Form) */}
       <Modal
         open={startWorkModalOpen}
         onClose={() => setStartWorkModalOpen(false)}
-        title="📍 Start Work"
-        description="Your live GPS location has been auto-fetched. Confirm details to start your work timer."
+        title="Start Work"
+        description="Live GPS location auto-fetched. Enter customer name & work description."
+        maxWidth="max-w-md"
       >
         <form onSubmit={handleConfirmStartWork} className="space-y-3.5">
-          <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-3 text-xs">
+          <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-indigo-900">📍 Auto-Fetched Location</span>
+              <span className="font-semibold text-blue-900">📍 Location Auto-Fetched</span>
               <button
                 type="button"
                 disabled={locating}
@@ -2118,291 +2130,146 @@ export default function DashboardPage() {
                       lat: String(g.lat),
                       lng: String(g.lng),
                       resolvedAddress: resolved || prev.resolvedAddress,
-                      destinationName: prev.destinationName || (resolved ? resolved.split(',')[0].trim() : ''),
                       customerAddress: resolved || prev.customerAddress,
                     }));
                   })
                 }
-                className="inline-flex items-center gap-1 rounded border border-indigo-300 bg-white px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50"
+                className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-white px-2 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-50"
               >
                 <Crosshair className="h-3 w-3" />
-                <span>{locating ? 'Locating...' : 'Refresh GPS'}</span>
+                <span>{locating ? 'Locating...' : 'Refresh'}</span>
               </button>
             </div>
-            <p className="mt-1 text-indigo-800">
-              {startWorkForm.resolvedAddress || 'GPS Coordinates captured'}
-            </p>
-            <p className="mt-0.5 text-[11px] text-indigo-600 tabular-nums">
-              Coords: {startWorkForm.lat}, {startWorkForm.lng}
+            <p className="mt-1 text-blue-800 line-clamp-2">
+              {startWorkForm.resolvedAddress || `GPS: ${startWorkForm.lat}, ${startWorkForm.lng}`}
             </p>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700">
-              Working Place / Office Name
-            </label>
+            <label className="block text-xs font-semibold text-slate-700">Customer Name</label>
             <input
               type="text"
               required
-              value={startWorkForm.destinationName}
-              onChange={(e) => setStartWorkForm({ ...startWorkForm, destinationName: e.target.value })}
-              placeholder="e.g. Sector 63 Office / Client Site"
-              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+              value={startWorkForm.customerName}
+              onChange={(e) => setStartWorkForm({ ...startWorkForm, customerName: e.target.value })}
+              placeholder="e.g. Apex Traders / Client Name"
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700">
-              Detected / Working Address
-            </label>
-            <input
-              type="text"
+            <label className="block text-xs font-semibold text-slate-700">Description</label>
+            <textarea
+              rows={3}
               required
-              value={startWorkForm.customerAddress}
-              onChange={(e) => setStartWorkForm({ ...startWorkForm, customerAddress: e.target.value })}
-              placeholder="Auto-fetched address"
-              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+              value={startWorkForm.purpose}
+              onChange={(e) => setStartWorkForm({ ...startWorkForm, purpose: e.target.value })}
+              placeholder="e.g. Site survey, meeting, installation..."
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
             />
           </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-medium text-slate-700">
-                Contact Person <span className="text-slate-400">(optional)</span>
-              </label>
-              <input
-                type="text"
-                value={startWorkForm.customerName}
-                onChange={(e) => setStartWorkForm({ ...startWorkForm, customerName: e.target.value })}
-                placeholder="e.g. Client / Manager Name"
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700">
-                Contact Phone <span className="text-slate-400">(optional)</span>
-              </label>
-              <input
-                type="tel"
-                value={startWorkForm.customerPhone}
-                onChange={(e) => setStartWorkForm({ ...startWorkForm, customerPhone: e.target.value })}
-                placeholder="e.g. +91 98..."
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs tabular-nums text-slate-900 focus:border-slate-900 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          {/* <CameraCapture
-            value={checkInPhoto}
-            onChange={setCheckInPhoto}
-            label="Selfie Proof (Optional)"
-            defaultFacing="user"
-          /> */}
 
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={() => setStartWorkModalOpen(false)}
-              className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-indigo-700 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-blue-700 disabled:opacity-60"
             >
               <Play className="h-3.5 w-3.5" />
-              <span>{submitting ? 'Starting...' : 'Confirm & Start Work'}</span>
+              <span>{submitting ? 'Starting...' : 'Start Work'}</span>
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Locate & Start Next Task / 2nd Office Modal */}
+      {/* Locate & Start Next Task / 2nd Work Modal (Simple 2-field Form) */}
       <Modal
         open={nextTaskModalOpen}
         onClose={() => setNextTaskModalOpen(false)}
-        title="📍 Start 2nd Work"
-        description="Your live GPS location was auto-fetched. Confirm details to start your 2nd work timer."
+        title="Start 2nd Work"
+        description="Live GPS location auto-fetched. Enter customer name & work description."
+        maxWidth="max-w-md"
       >
         <form onSubmit={handleConfirmNextTask} className="space-y-3.5">
-          {nextTaskForm.resolvedAddress && (
-            <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-xs">
-              <span className="font-semibold text-blue-900">📍 Live GPS Detected:</span>
-              <p className="mt-0.5 text-blue-800">{nextTaskForm.resolvedAddress}</p>
-              <p className="mt-0.5 text-[11px] text-blue-600">
-                Coords: {nextTaskForm.lat}, {nextTaskForm.lng}
-              </p>
+          <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-blue-900">📍 Location Auto-Fetched</span>
+              <button
+                type="button"
+                disabled={locating}
+                onClick={() =>
+                  captureBrowserGps(async (g) => {
+                    let resolved = '';
+                    try {
+                      const geoRes = await apiFetch(`/attendance/reverse-geocode?lat=${g.lat}&lng=${g.lng}`);
+                      resolved = geoRes.address || '';
+                    } catch (_) {}
+                    setNextTaskForm((prev) => ({
+                      ...prev,
+                      lat: String(g.lat),
+                      lng: String(g.lng),
+                      resolvedAddress: resolved || prev.resolvedAddress,
+                      customerAddress: resolved || prev.customerAddress,
+                    }));
+                  })
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-white px-2 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-50"
+              >
+                <Crosshair className="h-3 w-3" />
+                <span>{locating ? 'Locating...' : 'Refresh'}</span>
+              </button>
             </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700">Visit Status</label>
-            <select
-              value={nextTaskForm.visitType}
-              onChange={(e) => setNextTaskForm({ ...nextTaskForm, visitType: e.target.value })}
-              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
-            >
-              <option value="heading_to">Heading to 2nd Office / Client site</option>
-              <option value="arrived">Arrived at 2nd Office / Client site</option>
-            </select>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-medium text-slate-700">
-                Contact Person Name <span className="text-slate-400">(optional)</span>
-              </label>
-              <input
-                type="text"
-                value={nextTaskForm.customerName}
-                onChange={(e) => setNextTaskForm({ ...nextTaskForm, customerName: e.target.value })}
-                placeholder="e.g. Ramesh Gupta"
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700">
-                Contact Number <span className="text-slate-400">(optional)</span>
-              </label>
-              <input
-                type="tel"
-                value={nextTaskForm.customerPhone}
-                onChange={(e) => setNextTaskForm({ ...nextTaskForm, customerPhone: e.target.value })}
-                placeholder="e.g. +91 98102 33445"
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs tabular-nums text-slate-900 focus:border-slate-900 focus:outline-none"
-              />
-            </div>
+            <p className="mt-1 text-blue-800 line-clamp-2">
+              {nextTaskForm.resolvedAddress || `GPS: ${nextTaskForm.lat}, ${nextTaskForm.lng}`}
+            </p>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700">
-              2nd Destination / Office Name (Where to go)
-            </label>
+            <label className="block text-xs font-semibold text-slate-700">Customer Name</label>
             <input
               type="text"
               required
-              value={nextTaskForm.destinationName}
-              onChange={(e) => setNextTaskForm({ ...nextTaskForm, destinationName: e.target.value })}
-              placeholder="e.g. Stellar IT Park — Sector 62, Noida"
-              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+              value={nextTaskForm.customerName}
+              onChange={(e) => setNextTaskForm({ ...nextTaskForm, customerName: e.target.value })}
+              placeholder="e.g. Apex Traders / Client Name"
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700">
-              Full Visit Address
-            </label>
-            <input
-              type="text"
+            <label className="block text-xs font-semibold text-slate-700">Description</label>
+            <textarea
+              rows={3}
               required
-              value={nextTaskForm.customerAddress}
-              onChange={(e) => setNextTaskForm({ ...nextTaskForm, customerAddress: e.target.value })}
-              placeholder="e.g. Plot C-24, Stellar IT Park, Sector 62, Noida"
-              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700">Purpose / Task Description</label>
-            <input
-              type="text"
               value={nextTaskForm.purpose}
               onChange={(e) => setNextTaskForm({ ...nextTaskForm, purpose: e.target.value })}
-              placeholder="e.g. Second client meeting, maintenance, inspection"
-              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+              placeholder="e.g. Second client meeting, maintenance, inspection..."
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
             />
           </div>
 
-          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-700">GPS Coordinates</span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={locating}
-                  onClick={() =>
-                    captureBrowserGps((g) =>
-                      setNextTaskForm((prev) => ({ ...prev, lat: String(g.lat), lng: String(g.lng) }))
-                    )
-                  }
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  <Crosshair className="h-3 w-3" />
-                  <span>{locating ? 'Locating...' : 'Refresh GPS'}</span>
-                </button>
-                <select
-                  value=""
-                  onChange={(e) => {
-                    const p = PRESET_LOCATIONS.find((x) => x.label === e.target.value);
-                    if (p) {
-                      setNextTaskForm((prev) => ({
-                        ...prev,
-                        destinationName: prev.destinationName || p.label,
-                        customerAddress: prev.customerAddress || p.address,
-                        lat: String(p.lat),
-                        lng: String(p.lng),
-                      }));
-                    }
-                  }}
-                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-600"
-                >
-                  <option value="">Demo preset...</option>
-                  {PRESET_LOCATIONS.map((p) => (
-                    <option key={p.label} value={p.label}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                step="any"
-                required
-                value={nextTaskForm.lat}
-                onChange={(e) => setNextTaskForm({ ...nextTaskForm, lat: e.target.value })}
-                placeholder="Latitude"
-                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs tabular-nums text-slate-900"
-              />
-              <input
-                type="number"
-                step="any"
-                required
-                value={nextTaskForm.lng}
-                onChange={(e) => setNextTaskForm({ ...nextTaskForm, lng: e.target.value })}
-                placeholder="Longitude"
-                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs tabular-nums text-slate-900"
-              />
-            </div>
-          </div>
-
-          {/* <CameraCapture
-            value={nextTaskPhoto}
-            onChange={setNextTaskPhoto}
-            label="Selfie / 2nd Office Site Photo Proof"
-            defaultFacing="environment"
-          /> */}
-
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={() => setNextTaskModalOpen(false)}
-              className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-blue-700 disabled:opacity-60"
             >
-              <Plus className="h-3.5 w-3.5" />
-              <span>{submitting ? 'Starting...' : 'Start 2nd Office Work'}</span>
+              <Play className="h-3.5 w-3.5" />
+              <span>{submitting ? 'Starting...' : 'Start 2nd Work'}</span>
             </button>
           </div>
         </form>
