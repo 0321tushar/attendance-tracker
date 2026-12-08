@@ -1166,15 +1166,6 @@ export default function DashboardPage() {
                         )}
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={handleOpenEndTask}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-xs font-bold text-white shadow hover:bg-amber-600 transition active:scale-[0.99]"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      <span>End Work</span>
-                    </button>
                   </div>
                 </div>
               ) : (
@@ -1204,29 +1195,9 @@ export default function DashboardPage() {
                           </p>
                         )}
                         <p className="mt-1 text-[11px] text-slate-600">
-                          Click <strong>Start 2nd Work</strong> to auto-fetch your current GPS and start your next work session.
+                          Click <strong>Start 2nd Work</strong> above to auto-fetch your current GPS and start your next work session.
                         </p>
                       </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={locating}
-                        onClick={handleOpenNextTask}
-                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-xs font-bold text-white shadow hover:bg-blue-700 transition disabled:opacity-60 active:scale-[0.99]"
-                      >
-                        <Play className="h-4 w-4" />
-                        <span>{locating ? 'Fetching Location...' : 'Start 2nd Work'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openClockOut(user?.role !== 'admin')}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 transition"
-                      >
-                        <LogOut className="h-4 w-4 text-slate-500" />
-                        <span>End Shift</span>
-                      </button>
                     </div>
                   </div>
                 </div>

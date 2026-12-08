@@ -224,40 +224,8 @@ export default function LoginPage() {
           </div>
 
           <p className="mt-1 text-xs text-slate-500">
-            Employee accounts are created by your Admin only. Sign in with your issued credentials.
+            Sign in with your work email and password — your role &amp; dashboard will load automatically.
           </p>
-
-          {/* Role Mode Tabs */}
-          <div className="mt-4 flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => {
-                setRoleMode('field');
-                setError('');
-              }}
-              className={`flex-1 rounded-md py-1.5 transition ${
-                roleMode === 'field'
-                  ? 'bg-white text-indigo-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Field Staff (Strict GPS)
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setRoleMode('admin');
-                setError('');
-              }}
-              className={`flex-1 rounded-md py-1.5 transition ${
-                roleMode === 'admin'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Office / Admin
-            </button>
-          </div>
 
           {/* Error Message Box */}
           {error && (
@@ -269,34 +237,6 @@ export default function LoginPage() {
                   {error}
                 </div>
               </div>
-
-              {/* Instant action pills if GPS timed out or denied */}
-              {(error.toLowerCase().includes('gps') || error.toLowerCase().includes('location')) && (
-                <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-rose-200/60 pt-2.5 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRoleMode('admin');
-                      setError('');
-                    }}
-                    className="rounded-lg bg-slate-900 px-3 py-1 font-semibold text-white hover:bg-slate-800 transition"
-                  >
-                    Switch to Office / Admin Tab
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setGpsCoords({ lat: 28.6315, lng: 77.2167, accuracy: 25 });
-                      setError('');
-                      setStatusMessage('Demo GPS attached (HQ). Click button below to sign in.');
-                      setTimeout(() => setStatusMessage(''), 4000);
-                    }}
-                    className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 font-medium text-rose-800 hover:bg-rose-100 transition"
-                  >
-                    📍 Use Demo GPS (Testing on PC)
-                  </button>
-                </div>
-              )}
             </div>
           )}
 
