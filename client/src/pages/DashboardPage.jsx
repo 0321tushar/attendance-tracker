@@ -1017,7 +1017,7 @@ export default function DashboardPage() {
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
                 {!todayLog
-                  ? 'Select office or field mode to begin your shift.'
+                  ? 'Click Work Start to begin your shift with live GPS.'
                   : !todayLog.check_out_at
                     ? `Clocked in at ${formatTime(todayLog.check_in_at)} · Elapsed: ${formatDuration(
                       elapsedMinutes
@@ -1066,40 +1066,14 @@ export default function DashboardPage() {
 
         {/* Simple Start Work Trigger -> Opens Auto-GPS Form */}
         {!todayLog && (
-          <div className="mt-5 space-y-4">
+          <div className="mt-5">
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-5">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="space-y-2">
+                <div className="space-y-1">
                   <p className="text-base font-bold text-slate-900">Ready to start today&apos;s work?</p>
                   <p className="text-xs text-slate-600">
-                    Select <strong>Office</strong> or <strong>Field</strong> below and click <strong>Work Start</strong> — your live GPS location &amp; address will be auto-fetched.
+                    Click <strong>Work Start</strong> — your live GPS location &amp; address will be auto-fetched.
                   </p>
-                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
-                    <button
-                      type="button"
-                      onClick={() => setWorkMode('office')}
-                      className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
-                        workMode === 'office'
-                          ? 'bg-slate-900 text-white shadow-sm'
-                          : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Building2 className="h-3.5 w-3.5" />
-                      <span>Office Work</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWorkMode('field')}
-                      className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
-                        workMode === 'field'
-                          ? 'bg-blue-600 text-white shadow-sm'
-                          : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Navigation className="h-3.5 w-3.5" />
-                      <span>Field Work</span>
-                    </button>
-                  </div>
                   {coords && (
                     <p className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
                       <MapPin className="h-3.5 w-3.5" />
