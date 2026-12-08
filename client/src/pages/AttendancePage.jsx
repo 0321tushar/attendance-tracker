@@ -563,26 +563,29 @@ export default function AttendancePage() {
                       <StatusBadge value={row.work_mode} />
                     </td>
                     <td className="max-w-xs px-4 py-3 text-slate-700">
-                      <p className="truncate font-medium">
-                        {row.planned_destination || row.check_in_address || '—'}
-                      </p>
-                      {row.customer_address && (
-                        <p className="truncate text-[11px] text-slate-500">
-                          {row.customer_address}
-                        </p>
-                      )}
-                      <p className="text-[11px] text-slate-400 truncate">
-                        {row.check_in_address || (row.work_mode === 'field' ? `${row.stops_count || 0} stops logged` : 'HQ Check-in')}
-                      </p>
+                      {(() => {
+                        const primary = row.planned_destination || row.check_in_address || '—';
+                        const secondary = [row.customer_address, row.check_in_address].find(
+                          (addr) => addr && addr.trim() !== primary.trim()
+                        );
+                        return (
+                          <>
+                            <p className="truncate font-medium text-slate-900">{primary}</p>
+                            {secondary && (
+                              <p className="truncate text-[11px] text-slate-500">{secondary}</p>
+                            )}
+                          </>
+                        );
+                      })()}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-700">
                       {formatTime(row.check_in_at)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-700">
-                      {formatTime(row.check_out_at)}
+                      {formatTime(row.check_out_at || row.effective_check_out_at)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums text-slate-700">
-                      {formatDuration(row.work_minutes)}
+                      {formatDuration(row.work_minutes ?? row.effective_work_minutes)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums font-semibold text-slate-700">
                       {row.distance_km > 0 ? (

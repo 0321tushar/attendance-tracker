@@ -377,12 +377,30 @@ router.get('/', authenticate, async (req, res) => {
       l.shortest_path_km !== undefined && l.shortest_path_km !== null
         ? Number(l.shortest_path_km)
         : calculateRouteDistanceKm(l.check_in_lat, l.check_in_lng, s, l.check_out_lat, l.check_out_lng);
+
+    const lastCompleted = s.filter((st) => st.visit_type === 'completed').slice(-1)[0] || null;
+    const lastActive = s.filter((st) => ['heading_to', 'arrived'].includes(st.visit_type)).slice(-1)[0] || null;
+    const hasCompletedWithoutOngoing =
+      !l.check_out_at &&
+      lastCompleted &&
+      (!lastActive || new Date(lastCompleted.recorded_at) >= new Date(lastActive.recorded_at));
+
+    const effectiveCheckOutAt = l.check_out_at || (hasCompletedWithoutOngoing ? lastCompleted.recorded_at : null);
+    const effectiveWorkMinutes =
+      l.work_minutes !== undefined && l.work_minutes !== null
+        ? l.work_minutes
+        : effectiveCheckOutAt && l.check_in_at
+        ? Math.max(0, Math.round((new Date(effectiveCheckOutAt) - new Date(l.check_in_at)) / 60000))
+        : null;
+
     return {
       ...l,
       stops_count: s.length,
       distance_km: distKm,
       travel_allowance: Math.round(distKm * fuelRate),
       fuel_rate_per_km: fuelRate,
+      effective_check_out_at: effectiveCheckOutAt,
+      effective_work_minutes: effectiveWorkMinutes,
     };
   });
 
