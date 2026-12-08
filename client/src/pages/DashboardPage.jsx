@@ -15,6 +15,7 @@ import {
   MapPin,
   Navigation,
   Phone,
+  Play,
   Plus,
   RefreshCw,
   Route,
@@ -128,6 +129,20 @@ export default function DashboardPage() {
     customerAddress: '',
     purpose: '',
     visitType: 'heading_to',
+    lat: '',
+    lng: '',
+    resolvedAddress: '',
+  });
+
+  // Start Work modal state (1st work / shift start)
+  const [startWorkModalOpen, setStartWorkModalOpen] = useState(false);
+  const [startWorkForm, setStartWorkForm] = useState({
+    workMode: 'office',
+    destinationName: '',
+    customerName: '',
+    customerPhone: '',
+    customerAddress: '',
+    purpose: '',
     lat: '',
     lng: '',
     resolvedAddress: '',
@@ -341,6 +356,91 @@ export default function DashboardPage() {
     );
   };
 
+  const handleOpenStartWork = async () => {
+    setFeedback(null);
+
+    const openWithCoords = async (lat, lng) => {
+      let resolved = '';
+      try {
+        const geoRes = await apiFetch(`/attendance/reverse-geocode?lat=${lat}&lng=${lng}`);
+        resolved = geoRes.address || '';
+      } catch (_) {}
+
+      setCoords({ lat, lng, label: resolved || `${lat}, ${lng}` });
+      setStartWorkForm({
+        workMode: 'office',
+        destinationName: resolved ? resolved.split(',')[0].trim() : '',
+        customerName: '',
+        customerPhone: '',
+        customerAddress: resolved || '',
+        purpose: '',
+        lat: String(lat),
+        lng: String(lng),
+        resolvedAddress: resolved,
+      });
+      setCheckInPhoto(null);
+      setStartWorkModalOpen(true);
+    };
+
+    if (
+      customGpsMode &&
+      Number.isFinite(Number(customLat)) &&
+      Number.isFinite(Number(customLng)) &&
+      customLat !== '' &&
+      customLng !== ''
+    ) {
+      setLocating(true);
+      await openWithCoords(Number(Number(customLat).toFixed(6)), Number(Number(customLng).toFixed(6)));
+      setLocating(false);
+      return;
+    }
+
+    captureBrowserGps(async (g) => {
+      await openWithCoords(g.lat, g.lng);
+    });
+  };
+
+  const handleConfirmStartWork = async (e) => {
+    e.preventDefault();
+    setFeedback(null);
+
+    const latNum = Number(startWorkForm.lat);
+    const lngNum = Number(startWorkForm.lng);
+    if (!Number.isFinite(latNum) || !Number.isFinite(lngNum) || !startWorkForm.lat || !startWorkForm.lng) {
+      setFeedback({ type: 'error', text: 'Location is strictly mandatory to Start Work.' });
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await apiFetch('/attendance/check-in', {
+        method: 'POST',
+        body: JSON.stringify({
+          workMode: startWorkForm.workMode,
+          plannedDestination:
+            startWorkForm.destinationName.trim() || startWorkForm.resolvedAddress || undefined,
+          customerName: startWorkForm.customerName.trim() || undefined,
+          customerPhone: startWorkForm.customerPhone.trim() || undefined,
+          customerAddress:
+            startWorkForm.customerAddress.trim() || startWorkForm.resolvedAddress || undefined,
+          latitude: latNum,
+          longitude: lngNum,
+          address: startWorkForm.resolvedAddress || startWorkForm.customerAddress.trim() || undefined,
+          photo: checkInPhoto,
+        }),
+      });
+      setStartWorkModalOpen(false);
+      setCheckInPhoto(null);
+      setOfficeWork('');
+      setFeedback({ type: 'success', text: 'Work started with live GPS! Timer is now running.' });
+      await loadAll();
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleClockIn = async (e) => {
     e.preventDefault();
     setFeedback(null);
@@ -551,6 +651,45 @@ export default function DashboardPage() {
   const currentLng = latestStop?.longitude ?? todayLog?.check_in_lng ?? null;
   const currentTaskStartTime = latestStop?.recorded_at || todayLog?.check_in_at;
 
+  // Calculate Start -> End & Duration for each completed work session
+  const completedWorkSessions = [];
+  const completedSessionByStopId = {};
+  if (todayLog?.check_in_at) {
+    let sessionStart = todayLog.check_in_at;
+    let sessionLabel = todayLog.planned_destination || todayLog.check_in_address || '1st Work';
+    let sessionIndex = 1;
+
+    for (const stop of activeStops) {
+      if (stop.visit_type === 'heading_to' || stop.visit_type === 'arrived') {
+        sessionStart = stop.recorded_at;
+        sessionLabel = stop.destination_name || `Work ${sessionIndex}`;
+      } else if (stop.visit_type === 'completed') {
+        const startMs = new Date(sessionStart).getTime();
+        const endMs = new Date(stop.recorded_at).getTime();
+        const durationMinutes =
+          Number.isFinite(startMs) && Number.isFinite(endMs)
+            ? Math.max(0, Math.round((endMs - startMs) / 60000))
+            : 0;
+        const sessionObj = {
+          index: sessionIndex,
+          stopId: stop.id,
+          label: stop.destination_name || sessionLabel,
+          startTime: sessionStart,
+          endTime: stop.recorded_at,
+          durationMinutes,
+        };
+        completedWorkSessions.push(sessionObj);
+        completedSessionByStopId[stop.id] = sessionObj;
+        sessionIndex += 1;
+        sessionStart = stop.recorded_at;
+      }
+    }
+  }
+  const latestCompletedSession =
+    completedWorkSessions.length > 0
+      ? completedWorkSessions[completedWorkSessions.length - 1]
+      : null;
+
   const handleOpenEndTask = () => {
     setEndTaskRemarks('');
     setEndTaskPhoto(null);
@@ -613,14 +752,13 @@ export default function DashboardPage() {
     }
   };
 
-  const handleOpenNextTask = () => {
+  const handleOpenNextTask = async () => {
     setFeedback(null);
-    setLocating(true);
 
-    captureBrowserGps(async (g) => {
+    const openWithCoords = async (lat, lng) => {
       let resolved = '';
       try {
-        const geoRes = await apiFetch(`/attendance/reverse-geocode?lat=${g.lat}&lng=${g.lng}`);
+        const geoRes = await apiFetch(`/attendance/reverse-geocode?lat=${lat}&lng=${lng}`);
         resolved = geoRes.address || '';
       } catch (_) {}
 
@@ -631,12 +769,30 @@ export default function DashboardPage() {
         customerAddress: resolved || '',
         purpose: '',
         visitType: 'heading_to',
-        lat: String(g.lat),
-        lng: String(g.lng),
+        lat: String(lat),
+        lng: String(lng),
         resolvedAddress: resolved,
       });
       setNextTaskPhoto(null);
       setNextTaskModalOpen(true);
+    };
+
+    if (
+      customGpsMode &&
+      Number.isFinite(Number(customLat)) &&
+      Number.isFinite(Number(customLng)) &&
+      customLat !== '' &&
+      customLng !== ''
+    ) {
+      setLocating(true);
+      await openWithCoords(Number(Number(customLat).toFixed(6)), Number(Number(customLng).toFixed(6)));
+      setLocating(false);
+      return;
+    }
+
+    setLocating(true);
+    captureBrowserGps(async (g) => {
+      await openWithCoords(g.lat, g.lng);
     });
   };
 
@@ -882,7 +1038,7 @@ export default function DashboardPage() {
                   className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600 focus:outline-none"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  <span>Clock Out</span>
+                  <span>End Work</span>
                 </button>
               ) : (
                 <button
@@ -892,7 +1048,7 @@ export default function DashboardPage() {
                   className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60 focus:outline-none"
                 >
                   <MapPin className="h-4 w-4" />
-                  <span>{locating ? 'Locating...' : 'Next Office'}</span>
+                  <span>{locating ? 'Locating...' : 'Start 2nd Work'}</span>
                 </button>
               )}
 
@@ -908,15 +1064,15 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* Simple 1-Click Punch In */}
+        {/* Simple Start Work Trigger -> Opens Auto-GPS Form */}
         {!todayLog && (
-          <form onSubmit={handleClockIn} className="mt-5 space-y-4">
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-5 space-y-4">
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-5">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-1">
-                  <p className="text-sm font-bold text-slate-900">Ready to start today&apos;s work?</p>
+                  <p className="text-base font-bold text-slate-900">Ready to start today&apos;s work?</p>
                   <p className="text-xs text-slate-600">
-                    Click <strong>Punch In</strong> below — your live GPS location and street address will be captured automatically. (Location is strictly required.)
+                    Click <strong>Work Start</strong> to open the work form — your live GPS location &amp; address will be auto-fetched. At your working place, click <strong>End Work</strong> to calculate total time spent.
                   </p>
                   {coords && (
                     <p className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
@@ -927,70 +1083,17 @@ export default function DashboardPage() {
                 </div>
 
                 <button
-                  type="submit"
-                  disabled={submitting}
+                  type="button"
+                  disabled={locating || submitting}
+                  onClick={handleOpenStartWork}
                   className="shrink-0 inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-indigo-700 active:scale-[0.99] disabled:opacity-60"
                 >
-                  <MapPin className="h-4 w-4" />
-                  <span>{submitting ? 'Detecting GPS...' : 'Punch In'}</span>
+                  <Play className="h-4 w-4" />
+                  <span>{locating ? 'Fetching Location...' : 'Work Start'}</span>
                 </button>
               </div>
             </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">
-                  Work Mode
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setWorkMode('field')}
-                    className={`flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
-                      workMode === 'field'
-                        ? 'border-blue-600 bg-blue-600 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Navigation className="h-3.5 w-3.5" />
-                    <span>Field Work</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWorkMode('office')}
-                    className={`flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
-                      workMode === 'office'
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Building2 className="h-3.5 w-3.5" />
-                    <span>Office</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">
-                  Office / Site Note (optional)
-                </label>
-                <input
-                  type="text"
-                  value={officeWork}
-                  onChange={(e) => setOfficeWork(e.target.value)}
-                  placeholder="Leave blank to auto-fill from GPS address"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <CameraCapture
-              value={checkInPhoto}
-              onChange={setCheckInPhoto}
-              label="Selfie / Site Photo Proof (optional)"
-              defaultFacing="user"
-            />
-          </form>
+          </div>
         )}
 
         {/* Active or Completed Shift Details */}
@@ -1044,7 +1147,7 @@ export default function DashboardPage() {
                       className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-3 text-xs font-bold text-white shadow hover:bg-amber-600 transition active:scale-[0.99]"
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      <span>Clock Out</span>
+                      <span>End Work</span>
                     </button>
                   </div>
                 </div>
@@ -1057,13 +1160,25 @@ export default function DashboardPage() {
                       </div>
                       <div>
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 ring-1 ring-inset ring-emerald-600/20">
-                          ✓ Office Work Completed
+                          ✓ Work Completed
                         </span>
                         <p className="mt-1 text-xs font-bold text-slate-900">
-                          1st Office work ended at {currentDest}
+                          {latestCompletedSession
+                            ? `Work #${latestCompletedSession.index} ended at ${latestCompletedSession.label}`
+                            : `Work ended at ${currentDest}`}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-slate-600">
-                          Click below to locate your current GPS and start work at your 2nd office / client site.
+                        {latestCompletedSession && (
+                          <p className="mt-1 inline-flex flex-wrap items-center gap-1.5 rounded-md border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-800 tabular-nums">
+                            <Clock className="h-3.5 w-3.5 text-emerald-600" />
+                            <span>
+                              {formatTime(latestCompletedSession.startTime)} → {formatTime(latestCompletedSession.endTime)}
+                            </span>
+                            <span className="text-emerald-600">·</span>
+                            <span>Time Spent: {formatDuration(latestCompletedSession.durationMinutes)}</span>
+                          </p>
+                        )}
+                        <p className="mt-1 text-[11px] text-slate-600">
+                          Click <strong>Start 2nd Work</strong> to auto-fetch your current GPS and start your next work session.
                         </p>
                       </div>
                     </div>
@@ -1075,8 +1190,8 @@ export default function DashboardPage() {
                         onClick={handleOpenNextTask}
                         className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-xs font-bold text-white shadow hover:bg-blue-700 transition disabled:opacity-60 active:scale-[0.99]"
                       >
-                        <MapPin className="h-4 w-4" />
-                        <span>{locating ? 'Locating...' : 'Next Office'}</span>
+                        <Play className="h-4 w-4" />
+                        <span>{locating ? 'Fetching Location...' : 'Start 2nd Work'}</span>
                       </button>
                       <button
                         type="button"
@@ -1304,7 +1419,13 @@ export default function DashboardPage() {
                               <span className="font-semibold text-slate-900">{stop.destination_name}</span>
                             </div>
                             <div className="flex items-center gap-2 font-medium tabular-nums text-slate-500">
-                              <span>{formatTime(stop.recorded_at)}</span>
+                              {isCompleted && completedSessionByStopId[stop.id] ? (
+                                <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                  {formatTime(completedSessionByStopId[stop.id].startTime)} → {formatTime(completedSessionByStopId[stop.id].endTime)} · {formatDuration(completedSessionByStopId[stop.id].durationMinutes)}
+                                </span>
+                              ) : (
+                                <span>{formatTime(stop.recorded_at)}</span>
+                              )}
                               <a
                                 href={`https://www.google.com/maps?q=${stop.latitude},${stop.longitude}`}
                                 target="_blank"
@@ -1994,7 +2115,158 @@ export default function DashboardPage() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-amber-600 disabled:opacity-60"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>{submitting ? 'Clocking out...' : 'Confirm Clock Out of Office'}</span>
+              <span>{submitting ? 'Ending work...' : 'Confirm End Work'}</span>
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Start Work Modal (1st Work / Auto-GPS) */}
+      <Modal
+        open={startWorkModalOpen}
+        onClose={() => setStartWorkModalOpen(false)}
+        title="📍 Start Work"
+        description="Your live GPS location has been auto-fetched. Confirm details to start your work timer."
+      >
+        <form onSubmit={handleConfirmStartWork} className="space-y-3.5">
+          <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-indigo-900">📍 Auto-Fetched Location</span>
+              <button
+                type="button"
+                disabled={locating}
+                onClick={() =>
+                  captureBrowserGps(async (g) => {
+                    let resolved = '';
+                    try {
+                      const geoRes = await apiFetch(`/attendance/reverse-geocode?lat=${g.lat}&lng=${g.lng}`);
+                      resolved = geoRes.address || '';
+                    } catch (_) {}
+                    setStartWorkForm((prev) => ({
+                      ...prev,
+                      lat: String(g.lat),
+                      lng: String(g.lng),
+                      resolvedAddress: resolved || prev.resolvedAddress,
+                      destinationName: prev.destinationName || (resolved ? resolved.split(',')[0].trim() : ''),
+                      customerAddress: resolved || prev.customerAddress,
+                    }));
+                  })
+                }
+                className="inline-flex items-center gap-1 rounded border border-indigo-300 bg-white px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50"
+              >
+                <Crosshair className="h-3 w-3" />
+                <span>{locating ? 'Locating...' : 'Refresh GPS'}</span>
+              </button>
+            </div>
+            <p className="mt-1 text-indigo-800">
+              {startWorkForm.resolvedAddress || 'GPS Coordinates captured'}
+            </p>
+            <p className="mt-0.5 text-[11px] text-indigo-600 tabular-nums">
+              Coords: {startWorkForm.lat}, {startWorkForm.lng}
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">Work Mode</label>
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              {[
+                { id: 'office', label: 'Office Work' },
+                { id: 'field', label: 'Field / Client Visit' },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setStartWorkForm((prev) => ({ ...prev, workMode: m.id }))}
+                  className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+                    startWorkForm.workMode === m.id
+                      ? 'border-indigo-600 bg-indigo-50 text-indigo-800'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Working Place / Office Name
+            </label>
+            <input
+              type="text"
+              required
+              value={startWorkForm.destinationName}
+              onChange={(e) => setStartWorkForm({ ...startWorkForm, destinationName: e.target.value })}
+              placeholder="e.g. Sector 63 Office / Client Site"
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Detected / Working Address
+            </label>
+            <input
+              type="text"
+              required
+              value={startWorkForm.customerAddress}
+              onChange={(e) => setStartWorkForm({ ...startWorkForm, customerAddress: e.target.value })}
+              placeholder="Auto-fetched address"
+              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium text-slate-700">
+                Contact Person <span className="text-slate-400">(optional)</span>
+              </label>
+              <input
+                type="text"
+                value={startWorkForm.customerName}
+                onChange={(e) => setStartWorkForm({ ...startWorkForm, customerName: e.target.value })}
+                placeholder="e.g. Client / Manager Name"
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700">
+                Contact Phone <span className="text-slate-400">(optional)</span>
+              </label>
+              <input
+                type="tel"
+                value={startWorkForm.customerPhone}
+                onChange={(e) => setStartWorkForm({ ...startWorkForm, customerPhone: e.target.value })}
+                placeholder="e.g. +91 98..."
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs tabular-nums text-slate-900 focus:border-slate-900 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <CameraCapture
+            value={checkInPhoto}
+            onChange={setCheckInPhoto}
+            label="Selfie Proof (Optional)"
+            defaultFacing="user"
+          />
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setStartWorkModalOpen(false)}
+              className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-indigo-700 disabled:opacity-60"
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>{submitting ? 'Starting...' : 'Confirm & Start Work'}</span>
             </button>
           </div>
         </form>
@@ -2004,8 +2276,8 @@ export default function DashboardPage() {
       <Modal
         open={nextTaskModalOpen}
         onClose={() => setNextTaskModalOpen(false)}
-        title="📍 Locate & Start 2nd Office Work"
-        description="Your live GPS location was detected. Enter details for your next office / client visit."
+        title="📍 Start 2nd Work"
+        description="Your live GPS location was auto-fetched. Confirm details to start your 2nd work timer."
       >
         <form onSubmit={handleConfirmNextTask} className="space-y-3.5">
           {nextTaskForm.resolvedAddress && (
@@ -2033,11 +2305,10 @@ export default function DashboardPage() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-medium text-slate-700">
-                Contact Person Name
+                Contact Person Name <span className="text-slate-400">(optional)</span>
               </label>
               <input
                 type="text"
-                required
                 value={nextTaskForm.customerName}
                 onChange={(e) => setNextTaskForm({ ...nextTaskForm, customerName: e.target.value })}
                 placeholder="e.g. Ramesh Gupta"
@@ -2047,11 +2318,10 @@ export default function DashboardPage() {
 
             <div>
               <label className="block text-xs font-medium text-slate-700">
-                Contact Number
+                Contact Number <span className="text-slate-400">(optional)</span>
               </label>
               <input
                 type="tel"
-                required
                 value={nextTaskForm.customerPhone}
                 onChange={(e) => setNextTaskForm({ ...nextTaskForm, customerPhone: e.target.value })}
                 placeholder="e.g. +91 98102 33445"
