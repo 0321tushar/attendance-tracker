@@ -8,7 +8,7 @@ import { formatReadableDate, formatTime, formatDuration } from '../lib/format';
 export default function AttendanceMapModal({ record, onClose }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
-  const [activeTab, setActiveTab] = useState('map'); // 'map' | 'timeline'
+  const [activeTab, setActiveTab] = useState('timeline'); // 'timeline' | 'map'
   const [previewPhoto, setPreviewPhoto] = useState(null);
 
   const hasCoords =
@@ -172,77 +172,58 @@ export default function AttendanceMapModal({ record, onClose }) {
     <Modal
       open={Boolean(record)}
       onClose={onClose}
-      title={`Day Journey & Timeline: ${record.user_name || 'Staff'}`}
-      description={`${formatReadableDate(record.work_date)} · ${record.department || 'Field Services'}`}
-      maxWidth="max-w-3xl"
+      title={`${record.user_name || 'Staff'} — Day Summary`}
+      description={`${formatReadableDate(record.work_date)}`}
+      maxWidth="max-w-xl"
     >
       <div className="space-y-4">
-        {/* 3 Key Metric Cards */}
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-            <div className="flex items-center gap-1.5 text-slate-500 text-[11px] font-medium">
-              <Clock className="h-3.5 w-3.5 text-indigo-500" />
-              <span>Working Hours</span>
-            </div>
-            <p className="mt-1 text-base font-bold text-slate-900">
-              {formatDuration(record.work_minutes)}
-            </p>
-            <p className="text-[10px] text-slate-400">
-              {record.check_in_at ? formatTime(record.check_in_at) : '—'} – {record.check_out_at ? formatTime(record.check_out_at) : 'In Progress'}
+        {/* Clean 4-tile AttendPro Summary Row */}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-center">
+            <p className="text-[11px] font-medium text-slate-500">Start</p>
+            <p className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
+              {record.check_in_at ? formatTime(record.check_in_at) : '—'}
             </p>
           </div>
-
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-            <div className="flex items-center gap-1.5 text-slate-500 text-[11px] font-medium">
-              <Route className="h-3.5 w-3.5 text-emerald-500" />
-              <span>Distance Traveled</span>
-            </div>
-            <p className="mt-1 text-base font-bold text-slate-900">
-              {totalKm} <span className="text-xs font-normal text-slate-500">km</span>
-              {Number(totalKm) > 0 && (
-                <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-bold text-emerald-700">
-                  ₹{travelAllowance}
-                </span>
-              )}
-            </p>
-            <p className="text-[10px] text-slate-400">
-              {Number(totalKm) > 0 ? `Shortest path @ ₹${fuelRate}/km` : 'Single location (No travel)'}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-center">
+            <p className="text-[11px] font-medium text-slate-500">End</p>
+            <p className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
+              {record.check_out_at ? formatTime(record.check_out_at) : 'Active'}
             </p>
           </div>
-
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-500 text-[11px] font-medium">Day Status</span>
-              <StatusBadge value={record.status} />
-            </div>
-            <p className="mt-1 text-base font-bold text-slate-900">
-              {(record.stops?.length || 0) + (record.check_in_at ? 1 : 0)} <span className="text-xs font-normal text-slate-500">Offices/Stops</span>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-center">
+            <p className="text-[11px] font-medium text-slate-500">Total Time</p>
+            <p className="mt-0.5 text-sm font-bold text-blue-700 tabular-nums">
+              {formatDuration(record.work_minutes) || '—'}
             </p>
-            <p className="text-[10px] text-slate-400 truncate">
-              {record.work_mode === 'field' ? 'Field Duty' : 'Office Mode'}
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-center">
+            <p className="text-[11px] font-medium text-slate-500">Distance</p>
+            <p className="mt-0.5 text-sm font-bold text-emerald-700 tabular-nums">
+              {totalKm} km
             </p>
           </div>
         </div>
 
-        {/* View Toggle Tabs */}
-        <div className="flex rounded-lg bg-slate-100 p-1 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setActiveTab('map')}
-            className={`flex-1 rounded-md py-1.5 transition ${
-              activeTab === 'map' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            🗺️ Interactive Route Map
-          </button>
+        {/* Simple 2-Tab Switcher */}
+        <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
           <button
             type="button"
             onClick={() => setActiveTab('timeline')}
-            className={`flex-1 rounded-md py-1.5 transition ${
-              activeTab === 'timeline' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            className={`flex-1 rounded-lg py-1.5 transition ${
+              activeTab === 'timeline' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            📋 Complete Step-by-Step Timeline ({record.timeline?.length || (record.stops?.length || 0) + 1} Events)
+            Work Summary ({record.timeline?.length || (record.stops?.length || 0) + 1})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('map')}
+            className={`flex-1 rounded-lg py-1.5 transition ${
+              activeTab === 'map' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Route Map
           </button>
         </div>
 
@@ -252,31 +233,28 @@ export default function AttendanceMapModal({ record, onClose }) {
             {hasCoords ? (
               <div
                 ref={mapContainerRef}
-                className="h-[260px] sm:h-[320px] w-full rounded-xl border border-slate-200 shadow-inner"
+                className="h-[260px] sm:h-[300px] w-full rounded-xl border border-slate-200 shadow-inner"
               />
             ) : (
-              <div className="flex h-56 flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-400">
+              <div className="flex h-52 flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-400">
                 <MapPin className="mb-2 h-8 w-8 text-slate-300" />
-                <p>No GPS coordinates were captured for this shift.</p>
+                <p>No GPS coordinates captured.</p>
               </div>
             )}
 
-            {/* Map Legend */}
-            <div className="mt-3 flex flex-wrap items-center justify-between text-[11px] text-slate-500">
-              <div className="flex items-center gap-4">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500"></span> 1st Office / Punch In
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-blue-500"></span> 2nd+ Office Work
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-amber-500"></span> Office Work Ended
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-rose-500"></span> Day Clock Out
-                </span>
-              </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-4 text-[11px] text-slate-500">
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500"></span> Start
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-blue-500"></span> Work Stop
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-500"></span> Completed
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-rose-500"></span> End Shift
+              </span>
             </div>
           </div>
         )}
