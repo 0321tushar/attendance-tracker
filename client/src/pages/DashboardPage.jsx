@@ -1040,70 +1040,58 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {todayLog && !todayLog.check_out_at && (
+          {(!todayLog || !todayLog.check_out_at) && (
             <div className="flex flex-wrap items-center gap-2">
-              {isTaskInProgress ? (
-                <button
-                  type="button"
-                  onClick={handleOpenEndTask}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600 focus:outline-none"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>End Work</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={locating}
-                  onClick={handleOpenNextTask}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-60 focus:outline-none"
-                >
-                  <MapPin className="h-4 w-4" />
-                  <span>{locating ? 'Locating...' : 'Start 2nd Work'}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={locating || submitting || (Boolean(todayLog) && isTaskInProgress)}
+                onClick={!todayLog ? handleOpenStartWork : handleOpenNextTask}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45 focus:outline-none"
+              >
+                <Play className="h-3.5 w-3.5" />
+                <span>
+                  {locating
+                    ? 'Locating...'
+                    : !todayLog
+                    ? 'Work Start'
+                    : 'Start 2nd Work'}
+                </span>
+              </button>
 
               <button
                 type="button"
-                onClick={() => openClockOut(user?.role !== 'admin')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                disabled={!todayLog || !isTaskInProgress}
+                onClick={handleOpenEndTask}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-45 focus:outline-none"
               >
-                <LogOut className="h-3.5 w-3.5 text-slate-500" />
-                <span>End Shift</span>
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>End Work</span>
               </button>
+
+              {todayLog && (
+                <button
+                  type="button"
+                  onClick={() => openClockOut(user?.role !== 'admin')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  <LogOut className="h-3.5 w-3.5 text-slate-500" />
+                  <span>End Shift</span>
+                </button>
+              )}
             </div>
           )}
         </div>
 
-        {/* Simple Start Work Trigger -> Opens Auto-GPS Form */}
+        {/* Status shown cleanly BELOW the fixed Start / End buttons */}
         {!todayLog && (
-          <div className="mt-5">
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-5">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="space-y-1">
-                  <p className="text-base font-bold text-slate-900">Ready to start today&apos;s work?</p>
-                  <p className="text-xs text-slate-600">
-                    Click <strong>Work Start</strong> — your live GPS location &amp; address will be auto-fetched.
-                  </p>
-                  {coords && (
-                    <p className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
-                      <MapPin className="h-3.5 w-3.5" />
-                      <span>GPS Ready: {coords.label || `${coords.lat}, ${coords.lng}`}</span>
-                    </p>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  disabled={locating || submitting}
-                  onClick={handleOpenStartWork}
-                  className="shrink-0 inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-indigo-700 active:scale-[0.99] disabled:opacity-60"
-                >
-                  <Play className="h-4 w-4" />
-                  <span>{locating ? 'Fetching Location...' : 'Work Start'}</span>
-                </button>
-              </div>
-            </div>
+          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
+            Click <strong>Work Start</strong> above to auto-fetch your location and enter customer name &amp; work description.
+            {coords && (
+              <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
+                <MapPin className="h-3.5 w-3.5" />
+                <span>GPS Ready: {coords.label || `${coords.lat}, ${coords.lng}`}</span>
+              </p>
+            )}
           </div>
         )}
 
