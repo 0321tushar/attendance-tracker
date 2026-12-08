@@ -2051,12 +2051,12 @@ export default function DashboardPage() {
             </button>
           </div>
 
-          <CameraCapture
+          {/* <CameraCapture
             value={clockOutPhoto}
             onChange={setClockOutPhoto}
             label="End Shift Selfie / Site Photo Proof"
             defaultFacing="user"
-          />
+          /> */}
 
           <div className="flex justify-end gap-2">
             <button
@@ -2120,12 +2120,12 @@ export default function DashboardPage() {
             />
           </div>
 
-          <CameraCapture
+          {/* <CameraCapture
             value={endTaskPhoto}
             onChange={setEndTaskPhoto}
             label="Selfie / Office Photo Proof (Clock Out)"
             defaultFacing="user"
-          />
+          /> */}
 
           <div className="flex justify-end gap-2 pt-1">
             <button
@@ -2248,12 +2248,12 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <CameraCapture
+          {/* <CameraCapture
             value={checkInPhoto}
             onChange={setCheckInPhoto}
             label="Selfie Proof (Optional)"
             defaultFacing="user"
-          />
+          /> */}
 
           <div className="flex justify-end gap-2 pt-1">
             <button
@@ -2436,12 +2436,12 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <CameraCapture
+          {/* <CameraCapture
             value={nextTaskPhoto}
             onChange={setNextTaskPhoto}
             label="Selfie / 2nd Office Site Photo Proof"
             defaultFacing="environment"
-          />
+          /> */}
 
           <div className="flex justify-end gap-2 pt-2">
             <button
