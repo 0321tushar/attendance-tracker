@@ -20,6 +20,27 @@ export default function AttendanceMapModal({ record, onClose }) {
   const fuelRate = Number(record?.fuelRatePerKm ?? record?.fuel_rate_per_km ?? 6);
   const travelAllowance = record?.travelAllowance ?? record?.travel_allowance ?? Math.round(Number(totalKm) * fuelRate);
 
+  const sessions = record?.officeSessions || [];
+  const lastSession = sessions.length > 0 ? sessions[sessions.length - 1] : null;
+  const completedStop =
+    record?.stops?.filter((s) => s.visit_type === 'completed').slice(-1)[0] || null;
+  const effectiveEndTime =
+    record?.check_out_at ||
+    lastSession?.endTime ||
+    (completedStop ? completedStop.recorded_at : null);
+
+  const summedSessionMinutes = sessions.reduce(
+    (sum, s) => sum + (Number(s.durationMinutes) || 0),
+    0
+  );
+  const effectiveWorkMinutes =
+    record?.work_minutes ??
+    (summedSessionMinutes > 0
+      ? summedSessionMinutes
+      : record?.check_in_at && effectiveEndTime
+      ? Math.max(0, Math.round((new Date(effectiveEndTime) - new Date(record.check_in_at)) / 60000))
+      : null);
+
   useEffect(() => {
     if (!record || activeTab !== 'map' || !mapContainerRef.current || mapInstanceRef.current) return;
 
@@ -188,13 +209,15 @@ export default function AttendanceMapModal({ record, onClose }) {
           <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-center">
             <p className="text-[11px] font-medium text-slate-500">End</p>
             <p className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
-              {record.check_out_at ? formatTime(record.check_out_at) : 'Active'}
+              {effectiveEndTime ? formatTime(effectiveEndTime) : 'In Progress'}
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-center">
             <p className="text-[11px] font-medium text-slate-500">Total Time</p>
             <p className="mt-0.5 text-sm font-bold text-blue-700 tabular-nums">
-              {formatDuration(record.work_minutes) || '—'}
+              {effectiveWorkMinutes !== null && effectiveWorkMinutes !== undefined
+                ? formatDuration(effectiveWorkMinutes)
+                : '—'}
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-center">
@@ -214,7 +237,7 @@ export default function AttendanceMapModal({ record, onClose }) {
               activeTab === 'timeline' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Work Summary ({record.timeline?.length || (record.stops?.length || 0) + 1})
+            Work Summary ({sessions.length || record.timeline?.length || (record.stops?.length || 0) + 1})
           </button>
           <button
             type="button"
@@ -331,7 +354,12 @@ export default function AttendanceMapModal({ record, onClose }) {
         {/* Footer */}
         <div className="flex items-center justify-between border-t border-slate-100 pt-3">
           <p className="text-[11px] text-slate-400">
-            Total Distance: <strong className="text-slate-700">{totalKm} km</strong> &bull; Total Time: <strong className="text-slate-700">{formatDuration(record.work_minutes)}</strong>
+            Total Distance: <strong className="text-slate-700">{totalKm} km</strong> &bull; Total Time:{' '}
+            <strong className="text-slate-700">
+              {effectiveWorkMinutes !== null && effectiveWorkMinutes !== undefined
+                ? formatDuration(effectiveWorkMinutes)
+                : '—'}
+            </strong>
           </p>
           <button
             type="button"
