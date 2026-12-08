@@ -368,7 +368,7 @@ export default function DashboardPage() {
 
       setCoords({ lat, lng, label: resolved || `${lat}, ${lng}` });
       setStartWorkForm({
-        workMode: 'office',
+        workMode,
         destinationName: resolved ? resolved.split(',')[0].trim() : '',
         customerName: '',
         customerPhone: '',
@@ -416,7 +416,7 @@ export default function DashboardPage() {
       await apiFetch('/attendance/check-in', {
         method: 'POST',
         body: JSON.stringify({
-          workMode: startWorkForm.workMode,
+          workMode,
           plannedDestination:
             startWorkForm.destinationName.trim() || startWorkForm.resolvedAddress || undefined,
           customerName: startWorkForm.customerName.trim() || undefined,
@@ -1069,11 +1069,37 @@ export default function DashboardPage() {
           <div className="mt-5 space-y-4">
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-5">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="space-y-1">
+                <div className="space-y-2">
                   <p className="text-base font-bold text-slate-900">Ready to start today&apos;s work?</p>
                   <p className="text-xs text-slate-600">
-                    Click <strong>Work Start</strong> to open the work form — your live GPS location &amp; address will be auto-fetched. At your working place, click <strong>End Work</strong> to calculate total time spent.
+                    Select <strong>Office</strong> or <strong>Field</strong> below and click <strong>Work Start</strong> — your live GPS location &amp; address will be auto-fetched.
                   </p>
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 shadow-sm">
+                    <button
+                      type="button"
+                      onClick={() => setWorkMode('office')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                        workMode === 'office'
+                          ? 'bg-slate-900 text-white shadow-sm'
+                          : 'text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Building2 className="h-3.5 w-3.5" />
+                      <span>Office Work</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWorkMode('field')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                        workMode === 'field'
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Navigation className="h-3.5 w-3.5" />
+                      <span>Field Work</span>
+                    </button>
+                  </div>
                   {coords && (
                     <p className="mt-1 inline-flex items-center gap-1.5 rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
                       <MapPin className="h-3.5 w-3.5" />
@@ -2164,29 +2190,6 @@ export default function DashboardPage() {
             <p className="mt-0.5 text-[11px] text-indigo-600 tabular-nums">
               Coords: {startWorkForm.lat}, {startWorkForm.lng}
             </p>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700">Work Mode</label>
-            <div className="mt-1.5 grid grid-cols-2 gap-2">
-              {[
-                { id: 'office', label: 'Office Work' },
-                { id: 'field', label: 'Field / Client Visit' },
-              ].map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setStartWorkForm((prev) => ({ ...prev, workMode: m.id }))}
-                  className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${
-                    startWorkForm.workMode === m.id
-                      ? 'border-indigo-600 bg-indigo-50 text-indigo-800'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
           </div>
 
           <div>
