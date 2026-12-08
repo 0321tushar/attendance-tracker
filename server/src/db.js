@@ -207,7 +207,10 @@ export async function ensureDbReady(seedFn) {
       if (seedFn) {
         await seedFn({ force: false });
       }
-    })();
+    })().catch((err) => {
+      readyPromise = null;
+      throw err;
+    });
   }
   return readyPromise;
 }
